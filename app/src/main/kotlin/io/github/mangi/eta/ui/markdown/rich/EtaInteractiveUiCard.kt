@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -133,12 +134,14 @@ internal fun EtaInteractiveUiCard(
         }
 
         spec.controls.forEach { control ->
-            ControlSection(
-                control = control,
-                selected = answers[control.id].orEmpty(),
-                style = style,
-                onValueChange = { next -> answers[control.id] = next },
-            )
+            key(control.id) {
+                ControlSection(
+                    control = control,
+                    selected = answers[control.id].orEmpty(),
+                    style = style,
+                    onValueChange = { next -> answers[control.id] = next },
+                )
+            }
         }
 
         if (missingRequired) {

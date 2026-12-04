@@ -91,6 +91,13 @@ internal fun EtaBarChart(
     val bubbleSize = with(density) { 10.sp.toPx() }
     val bubblePadH = with(density) { 7.dp.toPx() }
     val bubblePadV = with(density) { 4.dp.toPx() }
+    val axisGapPx = with(density) { 6.dp.toPx() }
+    val barGapPx = with(density) { 1.5.dp.toPx() }
+    val barRadiusPx = with(density) { 3.dp.toPx() }
+    val labelPadPx = with(density) { 4.dp.toPx() }
+    val legendEntries = remember(series, seriesColors) {
+        series.mapIndexed { index, entry -> ChartLegendEntry(label = entry.name, color = seriesColors[index]) }
+    }
     val gridDash = remember { PathEffect.dashPathEffect(floatArrayOf(4f, 4f), 0f) }
     val gridColor = style.subtleBorderColor.copy(alpha = if (style.isDark) 0.55f else 0.7f)
     val highlightColor = style.strongColor.copy(alpha = if (style.isDark) 0.06f else 0.045f)
@@ -111,9 +118,7 @@ internal fun EtaBarChart(
 
         if (series.size > 1) {
             ChartLegend(
-                entries = series.mapIndexed { index, entry ->
-                    ChartLegendEntry(label = entry.name, color = seriesColors[index])
-                },
+                entries = legendEntries,
                 style = style,
                 selectedIndex = null,
                 onSelect = null,
@@ -161,7 +166,7 @@ internal fun EtaBarChart(
                 drawChartText(
                     painter = painter,
                     text = formatAxisTick(tick),
-                    x = plotLeft - with(density) { 6.dp.toPx() },
+                    x = plotLeft - axisGapPx,
                     centerY = y,
                     color = style.secondaryColor,
                     sizePx = labelSize,
@@ -171,8 +176,7 @@ internal fun EtaBarChart(
 
             val groupWidth = plotWidth / groupCount
             val slot = groupWidth * if (series.size > 1) 0.72f else 0.55f
-            val barGap = with(density) { 1.5.dp.toPx() }
-            val barWidth = (((slot - barGap * (series.size - 1).coerceAtLeast(0)) / series.size))
+            val barWidth = (((slot - barGapPx * (series.size - 1).coerceAtLeast(0)) / series.size))
                 .coerceAtLeast(1f)
 
             for (group in 0 until groupCount) {
@@ -189,7 +193,7 @@ internal fun EtaBarChart(
                 for (index in series.indices) {
                     val value = series[index].values.getOrNull(group) ?: continue
                     if (!value.isFinite()) continue
-                    val left = slotLeft + index * (barWidth + barGap)
+                    val left = slotLeft + index * (barWidth + barGapPx)
                     val y = yFor(value)
                     val top = min(y, baselineY)
                     val height = abs(baselineY - y)
@@ -206,7 +210,7 @@ internal fun EtaBarChart(
                             top = top,
                             width = barWidth,
                             height = height,
-                            radius = with(density) { 3.dp.toPx() },
+                            radius = barRadiusPx,
                         )
                     }
                 }
@@ -218,7 +222,7 @@ internal fun EtaBarChart(
                 val label = labels.getOrNull(group) ?: continue
                 if (label.isBlank()) continue
                 val groupCenter = plotLeft + (group + 0.5f) * groupWidth
-                val maxWidth = (groupWidth * labelStride - with(density) { 4.dp.toPx() }).coerceAtLeast(8f)
+                val maxWidth = (groupWidth * labelStride - labelPadPx).coerceAtLeast(8f)
                 val text = painter.ellipsize(label, maxWidth, labelSize)
                 if (text.isEmpty()) continue
                 drawChartText(

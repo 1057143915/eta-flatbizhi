@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
@@ -73,14 +74,16 @@ internal fun EtaImageGridCard(
     val itemBounds = remember(spec) { mutableStateMapOf<Int, Rect>() }
     val imageUrls = remember(visibleItems) { visibleItems.map { it.url } }
 
-    val openPreviewAt: (Int) -> Unit = { idx ->
-        previewer?.open(
-            images = imageUrls,
-            initialIndex = idx,
-            groupKey = spec,
-            sourceBoundsProvider = { page -> itemBounds[page] },
-            sourceCornerRadius = if (isSingle) 16.dp else 12.dp,
-        )
+    val openPreviewAt: (Int) -> Unit = remember(previewer, imageUrls, spec, isSingle) {
+        { idx ->
+            previewer?.open(
+                images = imageUrls,
+                initialIndex = idx,
+                groupKey = spec,
+                sourceBoundsProvider = { page -> itemBounds[page] },
+                sourceCornerRadius = if (isSingle) 16.dp else 12.dp,
+            )
+        }
     }
 
     Column(
@@ -110,7 +113,7 @@ internal fun EtaImageGridCard(
                 onClick = { openPreviewAt(0) },
             )
         } else {
-            val rows = visibleItems.chunked(2)
+            val rows = remember(visibleItems) { visibleItems.chunked(2) }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 rows.forEachIndexed { rowIdx, rowItems ->
                     Row(
@@ -119,18 +122,20 @@ internal fun EtaImageGridCard(
                     ) {
                         rowItems.forEachIndexed { colIdx, item ->
                             val globalIdx = rowIdx * 2 + colIdx
-                            GridImageTile(
-                                item = item,
-                                groupKey = spec,
-                                index = globalIdx,
-                                previewer = previewer,
-                                style = style,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .aspectRatio(1f),
-                                onBoundsChanged = { rect -> itemBounds[globalIdx] = rect },
-                                onClick = { openPreviewAt(globalIdx) },
-                            )
+                            key(item.url, globalIdx) {
+                                GridImageTile(
+                                    item = item,
+                                    groupKey = spec,
+                                    index = globalIdx,
+                                    previewer = previewer,
+                                    style = style,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .aspectRatio(1f),
+                                    onBoundsChanged = { rect -> itemBounds[globalIdx] = rect },
+                                    onClick = { openPreviewAt(globalIdx) },
+                                )
+                            }
                         }
                         if (rowItems.size == 1) {
                             Spacer(modifier = Modifier.weight(1f))

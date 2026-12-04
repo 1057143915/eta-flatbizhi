@@ -122,6 +122,7 @@ internal fun AgentWorkProcess(
     val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
     val cardSurface = if (assistantOverlay) null else resolveChatMessageCardSurface(chatBg, isDark)
     val cardBorder = if (assistantOverlay) Color.Transparent else resolveChatMessageCardBorder(chatBg, isDark)
+    val borderPath = remember { Path() }
     val containerModifier = when {
         cardSurface != null && mergeBottomWithAssistant -> {
             val topJoinedShape = RoundedCornerShape(
@@ -139,7 +140,8 @@ internal fun AgentWorkProcess(
                     val r = 18.dp.toPx()
                     val stroke = 0.5.dp.toPx()
                     if (cardBorder.alpha > 0f) {
-                        val path = Path().apply {
+                        borderPath.rewind()
+                        borderPath.apply {
                             moveTo(0f, size.height)
                             lineTo(0f, r)
                             quadraticTo(0f, 0f, r, 0f)
@@ -147,7 +149,7 @@ internal fun AgentWorkProcess(
                             quadraticTo(size.width, 0f, size.width, r)
                             lineTo(size.width, size.height)
                         }
-                        drawPath(path, color = cardBorder, style = Stroke(width = stroke))
+                        drawPath(borderPath, color = cardBorder, style = Stroke(width = stroke))
                         val inset = 16.dp.toPx()
                         if (size.width > inset * 2f) {
                             drawLine(

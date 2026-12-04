@@ -943,6 +943,7 @@ private fun AgentMessageBlock(
     val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
     val cardSurface = if (assistantOverlay) null else resolveChatMessageCardSurface(chatBg, isDark)
     val cardBorder = if (assistantOverlay) Color.Transparent else resolveChatMessageCardBorder(chatBg, isDark)
+    val borderPath = remember { androidx.compose.ui.graphics.Path() }
     val blockModifier = when {
         cardSurface != null && mergeTopWithWorkProcess -> {
             val bottomJoinedShape = RoundedCornerShape(
@@ -960,7 +961,8 @@ private fun AgentMessageBlock(
                     val r = 18.dp.toPx()
                     val stroke = 0.5.dp.toPx()
                     if (cardBorder.alpha > 0f) {
-                        val path = androidx.compose.ui.graphics.Path().apply {
+                        borderPath.rewind()
+                        borderPath.apply {
                             moveTo(0f, 0f)
                             lineTo(0f, size.height - r)
                             quadraticTo(0f, size.height, r, size.height)
@@ -969,7 +971,7 @@ private fun AgentMessageBlock(
                             lineTo(size.width, 0f)
                         }
                         drawPath(
-                            path,
+                            borderPath,
                             color = cardBorder,
                             style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke),
                         )

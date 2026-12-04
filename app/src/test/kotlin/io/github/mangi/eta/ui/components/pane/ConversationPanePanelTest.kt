@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
@@ -25,6 +26,8 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.data.model.AppearanceThemeMode
 import io.github.mangi.eta.ui.app.AgentAppTheme
+import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
+import io.github.mangi.eta.ui.components.chat.shell.LocalChatShellMode
 import io.github.mangi.eta.ui.model.ConversationModeUi
 import io.github.mangi.eta.ui.model.ConversationPaneUiState
 import io.github.mangi.eta.ui.model.ConversationSummaryUi
@@ -130,33 +133,35 @@ class ConversationPanePanelTest {
         try {
             mountWithDeterministicRecomposer(activity, recomposeScope, recomposer) {
                 AgentAppTheme(appearance = appearance) {
-                    composedQuery = paneState.searchQuery
-                    composedAttention = hasPermissionAttention
-                    ConversationSidePaneScaffold(
-                        state = paneState,
-                        visible = true,
-                        backHandlerEnabled = true,
-                        onOpen = {},
-                        onDismiss = {},
-                        onSearchChange = { query ->
-                            paneState = paneState.copy(searchQuery = query)
-                        },
-                        onNewConversation = { newChatCount++ },
-                        onConversationSelected = { selectedConversation = it },
-                        onConversationTogglePin = {},
-                        onConversationRename = {},
-                        onConversationExport = {},
-                        onConversationDelete = {},
-                        onOpenSettings = { settingsClicks++ },
-                        onOpenModelProviders = { modelsClicks++ },
-                        onOpenTools = { toolsClicks++ },
-                        onOpenSkills = { skillsClicks++ },
-                        onOpenCharacters = { charactersClicks++ },
-                        onOpenPermissions = { permissionsClicks++ },
-                        activeModelLabel = "claude-sonnet-4",
-                        hasPermissionAttention = hasPermissionAttention,
-                    ) {
-                        Box(Modifier.fillMaxSize())
+                    CompositionLocalProvider(LocalChatShellMode provides ChatShellMode.MiuixGlass) {
+                        composedQuery = paneState.searchQuery
+                        composedAttention = hasPermissionAttention
+                        ConversationSidePaneScaffold(
+                            state = paneState,
+                            visible = true,
+                            backHandlerEnabled = true,
+                            onOpen = {},
+                            onDismiss = {},
+                            onSearchChange = { query ->
+                                paneState = paneState.copy(searchQuery = query)
+                            },
+                            onNewConversation = { newChatCount++ },
+                            onConversationSelected = { selectedConversation = it },
+                            onConversationTogglePin = {},
+                            onConversationRename = {},
+                            onConversationExport = {},
+                            onConversationDelete = {},
+                            onOpenSettings = { settingsClicks++ },
+                            onOpenModelProviders = { modelsClicks++ },
+                            onOpenTools = { toolsClicks++ },
+                            onOpenSkills = { skillsClicks++ },
+                            onOpenCharacters = { charactersClicks++ },
+                            onOpenPermissions = { permissionsClicks++ },
+                            activeModelLabel = "claude-sonnet-4",
+                            hasPermissionAttention = hasPermissionAttention,
+                        ) {
+                            Box(Modifier.fillMaxSize())
+                        }
                     }
                 }
             }
@@ -449,29 +454,31 @@ class ConversationPanePanelTest {
         try {
             mountWithDeterministicRecomposer(activity, recomposeScope, recomposer) {
                 AgentAppTheme(appearance = AppearanceSettings(themeMode = AppearanceThemeMode.LIGHT)) {
-                    ConversationSidePaneScaffold(
-                        state = paneState,
-                        visible = true,
-                        backHandlerEnabled = true,
-                        onOpen = {},
-                        onDismiss = { paneDismissCount++ },
-                        onSearchChange = { query -> paneState = paneState.copy(searchQuery = query) },
-                        onNewConversation = {},
-                        onConversationSelected = {},
-                        onConversationTogglePin = {},
-                        onConversationRename = {},
-                        onConversationExport = {},
-                        onConversationDelete = {},
-                        onOpenSettings = { settingsClicks++ },
-                        onOpenModelProviders = {},
-                        onOpenTools = {},
-                        onOpenSkills = {},
-                        onOpenCharacters = {},
-                        onOpenPermissions = { permissionsClicks++ },
-                        activeModelLabel = "claude-sonnet-4",
-                        hasPermissionAttention = false,
-                    ) {
-                        Box(Modifier.fillMaxSize())
+                    CompositionLocalProvider(LocalChatShellMode provides ChatShellMode.MiuixGlass) {
+                        ConversationSidePaneScaffold(
+                            state = paneState,
+                            visible = true,
+                            backHandlerEnabled = true,
+                            onOpen = {},
+                            onDismiss = { paneDismissCount++ },
+                            onSearchChange = { query -> paneState = paneState.copy(searchQuery = query) },
+                            onNewConversation = {},
+                            onConversationSelected = {},
+                            onConversationTogglePin = {},
+                            onConversationRename = {},
+                            onConversationExport = {},
+                            onConversationDelete = {},
+                            onOpenSettings = { settingsClicks++ },
+                            onOpenModelProviders = {},
+                            onOpenTools = {},
+                            onOpenSkills = {},
+                            onOpenCharacters = {},
+                            onOpenPermissions = { permissionsClicks++ },
+                            activeModelLabel = "claude-sonnet-4",
+                            hasPermissionAttention = false,
+                        ) {
+                            Box(Modifier.fillMaxSize())
+                        }
                     }
                 }
             }
@@ -529,6 +536,105 @@ class ConversationPanePanelTest {
 
             assertEquals(0, permissionsClicks)
             assertEquals(0, settingsClicks)
+        } finally {
+            recomposer.cancel()
+            recomposeScope.cancel()
+            ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS)
+            controller.pause().stop().destroy()
+            ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    @Test
+    fun flatSidePaneComposesGrokDockAndHandlesNavigationActions() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
+        val activity = controller.get()
+        val frameClock = BroadcastFrameClock()
+        val recomposeScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + frameClock)
+        val recomposer = Recomposer(recomposeScope.coroutineContext)
+
+        var paneState by mutableStateOf(
+            ConversationPaneUiState(
+                conversations = listOf(
+                    ConversationSummaryUi(
+                        id = "conv-pinned",
+                        title = "置顶系统调试",
+                        preview = "检查日志",
+                        timeLabel = "昨天",
+                        updatedAtMillis = 2_000L,
+                        mode = ConversationModeUi.Chat,
+                        isPinned = true,
+                    ),
+                ),
+                selectedConversationId = "conv-pinned",
+                searchQuery = "",
+            ),
+        )
+        var hasPermissionAttention by mutableStateOf(true)
+        var selectedConversation: String? = null
+        var modelsClicks = 0
+        var charactersClicks = 0
+        var toolsClicks = 0
+        var skillsClicks = 0
+        var permissionsClicks = 0
+        var settingsClicks = 0
+
+        try {
+            mountWithDeterministicRecomposer(activity, recomposeScope, recomposer) {
+                AgentAppTheme(appearance = AppearanceSettings(themeMode = AppearanceThemeMode.LIGHT)) {
+                    ConversationSidePaneScaffold(
+                        state = paneState,
+                        visible = true,
+                        backHandlerEnabled = true,
+                        onOpen = {},
+                        onDismiss = {},
+                        onSearchChange = { query -> paneState = paneState.copy(searchQuery = query) },
+                        onNewConversation = {},
+                        onConversationSelected = { selectedConversation = it },
+                        onConversationTogglePin = {},
+                        onConversationRename = {},
+                        onConversationExport = {},
+                        onConversationDelete = {},
+                        onOpenSettings = { settingsClicks++ },
+                        onOpenModelProviders = { modelsClicks++ },
+                        onOpenTools = { toolsClicks++ },
+                        onOpenSkills = { skillsClicks++ },
+                        onOpenCharacters = { charactersClicks++ },
+                        onOpenPermissions = { permissionsClicks++ },
+                        activeModelLabel = "Deepseek-V4.1",
+                        hasPermissionAttention = hasPermissionAttention,
+                    ) {
+                        Box(Modifier.fillMaxSize())
+                    }
+                }
+            }
+            repeat(8) { pumpFrames(activity, frameClock) }
+
+            clickByLabel(activity, activity.getString(R.string.conversation_dock_models))
+            clickByLabel(activity, activity.getString(R.string.conversation_dock_characters))
+            clickByLabel(activity, activity.getString(R.string.route_tools))
+            clickByLabel(activity, activity.getString(R.string.route_skills))
+            clickByLabel(activity, activity.getString(R.string.conversation_permission_attention))
+            clickByLabel(activity, activity.getString(R.string.route_settings))
+            clickByLabel(activity, "置顶系统调试")
+
+            assertEquals(1, modelsClicks)
+            assertEquals(1, charactersClicks)
+            assertEquals(1, toolsClicks)
+            assertEquals(1, skillsClicks)
+            assertEquals(1, permissionsClicks)
+            assertEquals(1, settingsClicks)
+            assertEquals("conv-pinned", selectedConversation)
+
+            hasPermissionAttention = false
+            paneState = paneState.copy(searchQuery = "调试")
+            pumpFrames(activity, frameClock)
+
+            val searchTexts = collectAllTexts(activity)
+            assertTrue(searchTexts.any { it == activity.getString(R.string.route_permissions) })
+            clickByLabel(activity, activity.getString(R.string.page_clear_84fcd7))
+            pumpFrames(activity, frameClock)
+            assertEquals("", paneState.searchQuery)
         } finally {
             recomposer.cancel()
             recomposeScope.cancel()

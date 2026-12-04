@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -171,7 +172,9 @@ internal fun LiveTaskProgressBar(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     snapshot.items.forEach { item ->
-                        TaskListItemRow(item = item, isDark = isDark)
+                        key(item.id) {
+                            TaskListItemRow(item = item, isDark = isDark)
+                        }
                     }
                 }
             }

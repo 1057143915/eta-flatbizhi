@@ -1,9 +1,10 @@
 package io.github.mangi.eta.ui.components.pane
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,7 +42,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -154,7 +154,7 @@ private fun SearchField(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = null,
+                    contentDescription = stringResource(R.string.page_clear_84fcd7),
                     modifier = Modifier.size(15.dp),
                     tint = palette.textSecondary,
                 )
@@ -229,6 +229,7 @@ internal fun FlatPaneNavSection(
  * 选中态铺一层柔和浅底胶囊，而不是加竖条或描边；置顶与运行中只用一个极小的
  * 角标/圆点提示，保证扫视时不会被装饰元素抢走注意力。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun FlatConversationRow(
     title: String,
@@ -260,7 +261,7 @@ internal fun FlatConversationRow(
                     Modifier
                 },
             )
-            .combinedLongClick(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(start = 10.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -340,26 +341,12 @@ internal fun FlatConversationRow(
         ) {
             Icon(
                 imageVector = Icons.Rounded.MoreVert,
-                contentDescription = null,
+                contentDescription = stringResource(R.string.action_more),
                 modifier = Modifier.size(17.dp),
                 tint = palette.textSecondary.copy(alpha = if (selected) 0.90f else 0.58f),
             )
         }
     }
-}
-
-/**
- * 单击 + 长按共存：`combinedClickable` 需要 ExperimentalFoundationApi，
- * 这里用基础手势检测实现，避免在调用点散落 opt-in 注解。
- */
-private fun Modifier.combinedLongClick(
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-): Modifier = this.pointerInput(onClick, onLongClick) {
-    detectTapGestures(
-        onTap = { onClick() },
-        onLongPress = { onLongClick() },
-    )
 }
 
 /**
@@ -396,6 +383,13 @@ internal fun FlatPaneBottomBar(
         FlatCircleIconButton(
             onClick = onOpenPermissions,
             size = 42.dp,
+            contentDescription = stringResource(
+                if (hasPermissionAttention) {
+                    R.string.conversation_permission_attention
+                } else {
+                    R.string.route_permissions
+                },
+            ),
             palette = palette,
             modifier = Modifier.size(42.dp),
         ) {
@@ -420,6 +414,7 @@ internal fun FlatPaneBottomBar(
         FlatCircleIconButton(
             onClick = onOpenSettings,
             size = 42.dp,
+            contentDescription = stringResource(R.string.route_settings),
             palette = palette,
             modifier = Modifier.size(42.dp),
         ) {

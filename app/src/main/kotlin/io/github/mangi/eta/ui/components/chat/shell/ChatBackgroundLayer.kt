@@ -69,11 +69,12 @@ internal fun ChatBackgroundLayer(
 
             ChatBackgroundType.CUSTOM_IMAGE -> {
                 val path = settings.customImagePath?.takeIf { it.isNotBlank() }
-                val bitmap by produceState<ImageBitmap?>(initialValue = null, path) {
+                val cachedInitial = if (path != null) peekCachedWallpaper(path) else null
+                val bitmap by produceState<ImageBitmap?>(initialValue = cachedInitial, path) {
                     value = if (path == null) {
                         null
                     } else {
-                        withContext(Dispatchers.IO) { decodeWallpaper(path) }
+                        peekCachedWallpaper(path) ?: withContext(Dispatchers.IO) { decodeWallpaper(path) }
                     }
                 }
 
@@ -162,13 +163,33 @@ internal fun resolveChatMessageCardBorder(
 internal fun presetSwatchBrush(preset: ChatBackgroundPreset, isDark: Boolean): Brush =
     ChatBackgroundPresets.brushFor(preset, isDark)
 
+@Volatile
+private var cachedWallpaperKey: String? = null
+
+@Volatile
+private var cachedWallpaperBitmap: ImageBitmap? = null
+
+private fun wallpaperCacheKey(file: File): String =
+    "${file.absolutePath}|${file.lastModified()}|${file.length()}"
+
+private fun peekCachedWallpaper(path: String): ImageBitmap? {
+    val file = File(path.removePrefix("file://"))
+    if (!file.isFile || file.length() <= 0L) return null
+    val key = wallpaperCacheKey(file)
+    return if (cachedWallpaperKey == key) cachedWallpaperBitmap else null
+}
+
 /**
  * 后台采样解码壁纸：长边限制 1920px，PNG/JPEG/WEBP 都走同一个 `BitmapFactory`。
- * 任何异常都返回 null，由调用侧降级。
+ * 解码成功后放入单槽内存缓存，切页返回时零闪烁直出；任何异常都返回 null，由调用侧降级。
  */
 private fun decodeWallpaper(path: String): ImageBitmap? = runCatching {
     val file = File(path.removePrefix("file://"))
     if (!file.isFile || file.length() <= 0L) return null
+    val key = wallpaperCacheKey(file)
+    if (cachedWallpaperKey == key) {
+        cachedWallpaperBitmap?.let { return it }
+    }
 
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.absolutePath, bounds)
@@ -188,5 +209,8 @@ private fun decodeWallpaper(path: String): ImageBitmap? = runCatching {
             inSampleSize = sample
             inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
         },
-    )?.asImageBitmap()
+    )?.asImageBitmap()?.also { decoded ->
+        cachedWallpaperKey = key
+        cachedWallpaperBitmap = decoded
+    }
 }.getOrNull()

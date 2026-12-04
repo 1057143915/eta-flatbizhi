@@ -68,6 +68,25 @@ internal fun EtaLineChart(
     val bottomPad = with(density) { 17.dp.toPx() }
     val labelSize = with(density) { 9.5.sp.toPx() }
     val readoutSize = with(density) { 11.sp.toPx() }
+    val axisGapPx = with(density) { 6.dp.toPx() }
+    val singleDotRadiusPx = with(density) { 7.dp.toPx() }
+    val lineStrokePx = with(density) { 1.9.dp.toPx() }
+    val dotRadiusPx = with(density) { 2.2.dp.toPx() }
+    val glowOuterPx = with(density) { 8.dp.toPx() }
+    val glowMidPx = with(density) { 5.6.dp.toPx() }
+    val glowCorePx = with(density) { 3.6.dp.toPx() }
+    val glowInnerPx = with(density) { 2.8.dp.toPx() }
+    val glowStrokePx = with(density) { 1.8.dp.toPx() }
+    val cursorPadHPx = with(density) { 6.dp.toPx() }
+    val cursorPadVPx = with(density) { 3.dp.toPx() }
+    val labelPadPx = with(density) { 4.dp.toPx() }
+    val lineStroke = remember(lineStrokePx) { Stroke(width = lineStrokePx, cap = StrokeCap.Round) }
+    val glowStroke = remember(glowStrokePx) { Stroke(width = glowStrokePx) }
+    val linePath = remember { Path() }
+    val fillPath = remember { Path() }
+    val legendEntries = remember(series, seriesColors) {
+        series.mapIndexed { index, entry -> ChartLegendEntry(label = entry.name, color = seriesColors[index]) }
+    }
     val gridDash = remember { PathEffect.dashPathEffect(floatArrayOf(4f, 4f), 0f) }
     val cursorDash = remember { PathEffect.dashPathEffect(floatArrayOf(5f, 4f), 0f) }
     val gridColor = style.subtleBorderColor.copy(alpha = if (style.isDark) 0.55f else 0.7f)
@@ -139,9 +158,7 @@ internal fun EtaLineChart(
             }
         } else if (series.size > 1) {
             ChartLegend(
-                entries = series.mapIndexed { index, entry ->
-                    ChartLegendEntry(label = entry.name, color = seriesColors[index])
-                },
+                entries = legendEntries,
                 style = style,
                 selectedIndex = null,
                 onSelect = null,
@@ -197,7 +214,7 @@ internal fun EtaLineChart(
                 drawChartText(
                     painter = painter,
                     text = formatAxisLabel(tick),
-                    x = plotLeft - with(density) { 6.dp.toPx() },
+                    x = plotLeft - axisGapPx,
                     centerY = y,
                     color = style.secondaryColor,
                     sizePx = labelSize,
@@ -219,24 +236,22 @@ internal fun EtaLineChart(
                 if (points.size == 1) {
                     drawCircle(
                         color = color.copy(alpha = 0.22f),
-                        radius = with(density) { 7.dp.toPx() },
+                        radius = singleDotRadiusPx,
                         center = points.first(),
                     )
                 } else {
-                    val linePath = Path().apply {
-                        moveTo(points.first().x, points.first().y)
-                        for (pointIndex in 1 until points.size) {
-                            lineTo(points[pointIndex].x, points[pointIndex].y)
-                        }
+                    linePath.rewind()
+                    linePath.moveTo(points.first().x, points.first().y)
+                    for (pointIndex in 1 until points.size) {
+                        linePath.lineTo(points[pointIndex].x, points[pointIndex].y)
                     }
-                    val fillPath = Path().apply {
-                        moveTo(points.first().x, baselineY)
-                        for (pointIndex in points.indices) {
-                            lineTo(points[pointIndex].x, points[pointIndex].y)
-                        }
-                        lineTo(points.last().x, baselineY)
-                        close()
+                    fillPath.rewind()
+                    fillPath.moveTo(points.first().x, baselineY)
+                    for (pointIndex in points.indices) {
+                        fillPath.lineTo(points[pointIndex].x, points[pointIndex].y)
                     }
+                    fillPath.lineTo(points.last().x, baselineY)
+                    fillPath.close()
                     drawPath(
                         path = fillPath,
                         brush = Brush.verticalGradient(
@@ -251,17 +266,13 @@ internal fun EtaLineChart(
                     drawPath(
                         path = linePath,
                         color = color,
-                        style = Stroke(
-                            width = with(density) { 1.9.dp.toPx() },
-                            cap = StrokeCap.Round,
-                        ),
+                        style = lineStroke,
                     )
                 }
 
-                val dotRadius = with(density) { 2.2.dp.toPx() }
                 points.forEach { point ->
-                    drawCircle(color = style.codeBackground, radius = dotRadius + 1f, center = point)
-                    drawCircle(color = color, radius = dotRadius, center = point)
+                    drawCircle(color = style.codeBackground, radius = dotRadiusPx + 1f, center = point)
+                    drawCircle(color = color, radius = dotRadiusPx, center = point)
                 }
             }
 
@@ -280,18 +291,18 @@ internal fun EtaLineChart(
                     if (!value.isFinite()) return@forEachIndexed
                     val color = seriesColors[index]
                     val center = Offset(x, yFor(value))
-                    drawCircle(color = color.copy(alpha = 0.14f), radius = with(density) { 8.dp.toPx() }, center = center)
-                    drawCircle(color = color.copy(alpha = 0.26f), radius = with(density) { 5.6.dp.toPx() }, center = center)
+                    drawCircle(color = color.copy(alpha = 0.14f), radius = glowOuterPx, center = center)
+                    drawCircle(color = color.copy(alpha = 0.26f), radius = glowMidPx, center = center)
                     drawCircle(
                         color = style.codeBackground,
-                        radius = with(density) { 3.6.dp.toPx() },
+                        radius = glowCorePx,
                         center = center,
                     )
                     drawCircle(
                         color = color,
-                        radius = with(density) { 2.8.dp.toPx() },
+                        radius = glowInnerPx,
                         center = center,
-                        style = Stroke(width = with(density) { 1.8.dp.toPx() }),
+                        style = glowStroke,
                     )
                 }
                 val label = labels.getOrNull(activeIndex) ?: "#${activeIndex + 1}"
@@ -303,8 +314,8 @@ internal fun EtaLineChart(
                     top = plotTop,
                     style = style,
                     sizePx = readoutSize,
-                    padH = with(density) { 6.dp.toPx() },
-                    padV = with(density) { 3.dp.toPx() },
+                    padH = cursorPadHPx,
+                    padV = cursorPadVPx,
                 )
             }
 
@@ -314,7 +325,7 @@ internal fun EtaLineChart(
                 val label = labels.getOrNull(position) ?: continue
                 if (label.isBlank()) continue
                 val slot = plotWidth / max(pointCount - 1, 1)
-                val maxWidth = (slot * labelStride - with(density) { 4.dp.toPx() }).coerceAtLeast(10f)
+                val maxWidth = (slot * labelStride - labelPadPx).coerceAtLeast(10f)
                 val text = painter.ellipsize(label, maxWidth, labelSize)
                 if (text.isEmpty()) continue
                 drawChartText(
