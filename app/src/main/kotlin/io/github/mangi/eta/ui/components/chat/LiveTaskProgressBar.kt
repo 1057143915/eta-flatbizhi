@@ -51,6 +51,8 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.tasklist.TaskListItemSnapshot
 import io.github.mangi.eta.agent.tasklist.TaskListItemStatus
 import io.github.mangi.eta.agent.tasklist.TaskListSnapshot
+import io.github.mangi.eta.data.model.ChatBackgroundType
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.chat.shell.rememberFlatChatPalette
@@ -94,11 +96,13 @@ internal fun LiveTaskProgressBar(
     )
 
     val shellShape = RoundedCornerShape(18.dp)
+    val isCustomImage = LocalAppearanceSettings.current.chatBackground.type == ChatBackgroundType.CUSTOM_IMAGE
+    val bgColor = if (isCustomImage) palette.surfaceElevated.copy(alpha = 0.92f) else palette.surfaceElevated
     Column(
         modifier = modifier
             .clip(shellShape)
             .shadow(elevation = 4.dp, shape = shellShape, clip = false)
-            .background(palette.surfaceElevated, shellShape)
+            .background(bgColor, shellShape)
             .border(0.5.dp, palette.borderSubtle, shellShape),
     ) {
         Row(

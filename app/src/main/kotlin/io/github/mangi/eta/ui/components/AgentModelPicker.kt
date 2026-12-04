@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -68,7 +69,12 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.data.model.ChatBackgroundType
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
+import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
+import io.github.mangi.eta.ui.components.chat.shell.LocalChatShellMode
+import io.github.mangi.eta.ui.components.chat.shell.rememberFlatChatPalette
 import io.github.mangi.eta.ui.model.AgentModelOptionUi
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
 import io.github.mangi.eta.ui.model.filterGroups
@@ -138,6 +144,25 @@ internal fun AgentTopBarChatHeader(
     val chevronColor = ink.copy(alpha = if (isDark) 0.46f else 0.42f)
     val interactionSource = remember { MutableInteractionSource() }
     val pageBackdrop = LocalGlassPageBackdrop.current
+    val useImageWallpaperPill = LocalChatShellMode.current == ChatShellMode.FlatMinimal &&
+        LocalAppearanceSettings.current.chatBackground.type == ChatBackgroundType.CUSTOM_IMAGE
+    val flatPalette = if (useImageWallpaperPill) rememberFlatChatPalette() else null
+    val wallpaperPillShape = RoundedCornerShape(22.dp)
+    val wallpaperPillModifier = if (flatPalette != null) {
+        Modifier
+            .shadow(
+                elevation = if (flatPalette.isDark) 2.dp else 4.dp,
+                shape = wallpaperPillShape,
+                ambientColor = flatPalette.shadowColor,
+                spotColor = flatPalette.shadowColor,
+            )
+            .clip(wallpaperPillShape)
+            .background(flatPalette.surfaceElevated.copy(alpha = 0.88f), wallpaperPillShape)
+            .border(0.5.dp, flatPalette.borderSubtle, wallpaperPillShape)
+            .padding(horizontal = 14.dp, vertical = 4.dp)
+    } else {
+        Modifier
+    }
 
     val triggerModelPicker: () -> Unit = {
         if (canTriggerPicker) {
@@ -159,7 +184,10 @@ internal fun AgentTopBarChatHeader(
                 } else {
                     Color.Black.copy(alpha = 0.08f)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = wallpaperPillModifier,
+                ) {
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
@@ -229,11 +257,12 @@ internal fun AgentTopBarChatHeader(
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
+                        .then(wallpaperPillModifier)
                         .glassPopupAnchor(
                             anchor = popupAnchor,
-                            cornerRadius = 12.dp,
+                            cornerRadius = if (useImageWallpaperPill) 22.dp else 12.dp,
                         )
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(if (useImageWallpaperPill) 22.dp else 12.dp))
                         .glassPress(interactionSource, enabled = enabled)
                         .clickable(
                             interactionSource = interactionSource,
@@ -243,7 +272,10 @@ internal fun AgentTopBarChatHeader(
                             onClick = triggerModelPicker,
                         )
                         .semantics { contentDescription = switchModelDescription }
-                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                        .padding(
+                            horizontal = if (useImageWallpaperPill) 2.dp else 10.dp,
+                            vertical = if (useImageWallpaperPill) 0.dp else 3.dp,
+                        ),
                 ) {
                     Text(
                         text = conversationTitle,

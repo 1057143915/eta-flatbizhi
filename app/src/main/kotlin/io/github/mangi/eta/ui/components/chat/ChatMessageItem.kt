@@ -65,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
@@ -320,6 +321,7 @@ internal fun ChatMessageItem(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     assistantOverlay: Boolean = false,
+    mergeTopWithWorkProcess: Boolean = false,
     retainedStreamingState: StreamingMarkdownState? = null,
     showCopyAction: Boolean = true,
     showMessageActions: Boolean = false,
@@ -347,6 +349,7 @@ internal fun ChatMessageItem(
             message = message,
             allowSpeech = true,
             assistantOverlay = assistantOverlay,
+            mergeTopWithWorkProcess = mergeTopWithWorkProcess,
             retainedStreamingState = retainedStreamingState,
             showCopyAction = showCopyAction,
             showMessageActions = showMessageActions,
@@ -890,6 +893,7 @@ private fun AgentMessageBlock(
     message: AgentMessageUi,
     allowSpeech: Boolean = false,
     assistantOverlay: Boolean = false,
+    mergeTopWithWorkProcess: Boolean = false,
     retainedStreamingState: StreamingMarkdownState?,
     showCopyAction: Boolean,
     showMessageActions: Boolean,
@@ -939,24 +943,60 @@ private fun AgentMessageBlock(
     val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
     val cardSurface = if (assistantOverlay) null else resolveChatMessageCardSurface(chatBg, isDark)
     val cardBorder = if (assistantOverlay) Color.Transparent else resolveChatMessageCardBorder(chatBg, isDark)
-    val blockModifier = if (cardSurface != null) {
-        val cardShape = RoundedCornerShape(18.dp)
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 4.dp)
-            .clip(cardShape)
-            .background(cardSurface, cardShape)
-            .border(0.5.dp, cardBorder, cardShape)
-            .padding(horizontal = 16.dp, vertical = 14.dp)
-    } else {
-        modifier
-            .fillMaxWidth()
-            .padding(
-                start = if (assistantOverlay) 16.dp else 20.dp,
-                end = if (assistantOverlay) 16.dp else 20.dp,
-                top = 4.dp,
-                bottom = 6.dp,
+    val blockModifier = when {
+        cardSurface != null && mergeTopWithWorkProcess -> {
+            val bottomJoinedShape = RoundedCornerShape(
+                topStart = 0.dp,
+                topEnd = 0.dp,
+                bottomStart = 18.dp,
+                bottomEnd = 18.dp,
             )
+            modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 14.dp, top = 0.dp, bottom = 4.dp)
+                .clip(bottomJoinedShape)
+                .background(cardSurface, bottomJoinedShape)
+                .drawBehind {
+                    val r = 18.dp.toPx()
+                    val stroke = 0.5.dp.toPx()
+                    if (cardBorder.alpha > 0f) {
+                        val path = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(0f, 0f)
+                            lineTo(0f, size.height - r)
+                            quadraticTo(0f, size.height, r, size.height)
+                            lineTo(size.width - r, size.height)
+                            quadraticTo(size.width, size.height, size.width, size.height - r)
+                            lineTo(size.width, 0f)
+                        }
+                        drawPath(
+                            path,
+                            color = cardBorder,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke),
+                        )
+                    }
+                }
+                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp)
+        }
+        cardSurface != null -> {
+            val cardShape = RoundedCornerShape(18.dp)
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 4.dp)
+                .clip(cardShape)
+                .background(cardSurface, cardShape)
+                .border(0.5.dp, cardBorder, cardShape)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        }
+        else -> {
+            modifier
+                .fillMaxWidth()
+                .padding(
+                    start = if (assistantOverlay) 16.dp else 20.dp,
+                    end = if (assistantOverlay) 16.dp else 20.dp,
+                    top = 4.dp,
+                    bottom = 6.dp,
+                )
+        }
     }
 
     Column(

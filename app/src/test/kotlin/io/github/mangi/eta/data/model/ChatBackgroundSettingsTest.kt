@@ -187,7 +187,7 @@ class ChatBackgroundSettingsTest {
 
     @Test
     fun translucentCardSurfaceClampsAlphaIntoRange() {
-        // Compose Color 的 alpha 是 8 bit 量化存储（0.68f ≈ 173/255 ≈ 0.67843），
+        // Compose Color 的 alpha 是 8 bit 量化存储（0.55f ≈ 140/255 ≈ 0.5490），
         // 因此这里用 0.01 容差比较钳位结果，而不是精确浮点相等。
         val low = ChatBackgroundSettings(
             type = ChatBackgroundType.PRESET_GRADIENT,
@@ -196,7 +196,7 @@ class ChatBackgroundSettingsTest {
         )
         val lowSurface = resolveChatMessageCardSurface(low, isDark = false)
         assertNotNull(lowSurface)
-        assertEquals(0.68f, lowSurface!!.alpha, 0.01f)
+        assertEquals(0.55f, lowSurface!!.alpha, 0.01f)
 
         // cardAlpha 高于上限 → 压到 0.96
         val high = low.copy(cardAlpha = 1.4f)
@@ -212,6 +212,25 @@ class ChatBackgroundSettingsTest {
     }
 
     @Test
+    fun transparentSurfaceReturnsNullEvenWithBackground() {
+        val gradientTransparent = ChatBackgroundSettings(
+            type = ChatBackgroundType.PRESET_GRADIENT,
+            surfaceStyle = ChatMessageSurfaceStyle.TRANSPARENT,
+        )
+        assertNull(resolveChatMessageCardSurface(gradientTransparent, isDark = false))
+        assertNull(resolveChatMessageCardSurface(gradientTransparent, isDark = true))
+        assertEquals(Color.Transparent, resolveChatMessageCardBorder(gradientTransparent, isDark = false))
+        assertEquals(Color.Transparent, resolveChatMessageCardBorder(gradientTransparent, isDark = true))
+
+        val imageTransparent = gradientTransparent.copy(
+            type = ChatBackgroundType.CUSTOM_IMAGE,
+            customImagePath = "/tmp/wall.jpg",
+        )
+        assertNull(resolveChatMessageCardSurface(imageTransparent, isDark = false))
+        assertEquals(Color.Transparent, resolveChatMessageCardBorder(imageTransparent, isDark = true))
+    }
+
+    @Test
     fun customImageTypeAlsoProducesCardSurface() {
         val settings = ChatBackgroundSettings(
             type = ChatBackgroundType.CUSTOM_IMAGE,
@@ -220,7 +239,7 @@ class ChatBackgroundSettingsTest {
         )
         val surface = resolveChatMessageCardSurface(settings, isDark = true)
         assertNotNull("开启自定义壁纸后必须有卡片底板", surface)
-        assertTrue(surface!!.alpha in 0.68f..0.96f)
+        assertTrue(surface!!.alpha in 0.55f..0.96f)
         assertTrue(resolveChatMessageCardBorder(settings, isDark = true).alpha > 0f)
     }
 
@@ -236,7 +255,7 @@ class ChatBackgroundSettingsTest {
         )
         val surface = resolveChatMessageCardSurface(extreme, isDark = false)
         assertNotNull(surface)
-        assertEquals(0.68f, surface!!.alpha, 0.01f)
+        assertEquals(0.55f, surface!!.alpha, 0.01f)
 
         // 反向极端：全 0 也应给出合法底板
         val zeros = extreme.copy(dimAlpha = 0f, blurDp = 0f, cardAlpha = 0.92f)

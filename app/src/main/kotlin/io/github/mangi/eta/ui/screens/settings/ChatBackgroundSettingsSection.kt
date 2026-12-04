@@ -150,7 +150,7 @@ internal fun ChatBackgroundSettingsSection(
                             ValueSlider(
                                 label = stringResource(R.string.chat_bg_card_alpha_label),
                                 value = settings.cardAlpha,
-                                valueRange = 0.68f..0.96f,
+                                valueRange = 0.55f..0.96f,
                                 display = formatPercent(settings.cardAlpha),
                                 isDark = isDark,
                                 onValueChange = { next ->
@@ -206,7 +206,11 @@ private fun BackgroundPreview(
                 .align(Alignment.BottomStart)
                 .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
         ) {
-            val surface = cardSurface ?: fallbackSurface
+            val surface = cardSurface ?: if (settings.type == ChatBackgroundType.NONE) {
+                fallbackSurface
+            } else {
+                Color.Transparent
+            }
             Column(
                 modifier = Modifier
                     .clip(RoundedCornerShape(13.dp))
@@ -270,10 +274,17 @@ private fun PresetSelector(
                 selected = settings.type == ChatBackgroundType.PRESET_GRADIENT && settings.presetId == preset.id,
                 isDark = isDark,
                 onClick = {
-                    onUpdate {
-                        it.copy(
+                    onUpdate { current ->
+                        val switchingIntoGradient = current.type != ChatBackgroundType.PRESET_GRADIENT
+                        current.copy(
                             type = ChatBackgroundType.PRESET_GRADIENT,
                             presetId = preset.id,
+                            dimAlpha = if (switchingIntoGradient) 0f else current.dimAlpha,
+                            surfaceStyle = if (switchingIntoGradient) {
+                                ChatMessageSurfaceStyle.TRANSPARENT
+                            } else {
+                                current.surfaceStyle
+                            },
                         )
                     }
                 },
@@ -404,7 +415,7 @@ private fun ActionRow(
     }
 }
 
-/** 消息材质分段切换：纯色卡片 / 轻透明底板。 */
+/** 消息材质分段切换：无底板 / 轻透明底板 / 纯色卡片。 */
 @Composable
 private fun SurfaceStyleSelector(
     settings: ChatBackgroundSettings,
@@ -412,8 +423,9 @@ private fun SurfaceStyleSelector(
     onUpdate: ((ChatBackgroundSettings) -> ChatBackgroundSettings) -> Unit,
 ) {
     val options = listOf(
-        ChatMessageSurfaceStyle.SOLID_CARD to stringResource(R.string.chat_bg_surface_solid),
+        ChatMessageSurfaceStyle.TRANSPARENT to stringResource(R.string.chat_bg_surface_transparent),
         ChatMessageSurfaceStyle.TRANSLUCENT_CARD to stringResource(R.string.chat_bg_surface_translucent),
+        ChatMessageSurfaceStyle.SOLID_CARD to stringResource(R.string.chat_bg_surface_solid),
     )
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text(

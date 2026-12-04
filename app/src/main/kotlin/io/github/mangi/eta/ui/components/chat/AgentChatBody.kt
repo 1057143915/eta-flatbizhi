@@ -37,7 +37,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,8 +65,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -820,7 +824,35 @@ internal fun AgentConversationMessages(
     // 滚动层保持整屏，输入器作为后绘制浮层；输入器高度进入列表的
     // afterContentPadding，确保跟到底部时最后一行停在输入器上方。
     val flatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
+    val hasCustomBg = flatShell && !assistantOverlay &&
+        LocalAppearanceSettings.current.chatBackground.type != ChatBackgroundType.NONE
     val messagesBackdrop = if (assistantOverlay || flatShell) null else rememberGlassBackdrop()
+    val edgeFadeModifier = if (hasCustomBg) {
+        Modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                val h = size.height
+                if (h <= 0f) return@drawWithContent
+                val topEnd = ((topInset + 8.dp).toPx() / h).coerceIn(0f, 0.25f)
+                val topStart = ((topInset - 14.dp).toPx() / h).coerceIn(0f, topEnd)
+                val bottomEnd = ((h - bottomInset.toPx() + 6.dp.toPx()) / h).coerceIn(topEnd, 1f)
+                val bottomStart = ((h - bottomInset.toPx() - 16.dp.toPx()) / h).coerceIn(topEnd, bottomEnd)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to if (topEnd > 0f) Color.Transparent else Color.Black,
+                        topStart to if (topEnd > 0f) Color.Transparent else Color.Black,
+                        topEnd to Color.Black,
+                        bottomStart to Color.Black,
+                        bottomEnd to Color.Transparent,
+                        1f to Color.Transparent,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+    } else {
+        Modifier
+    }
     CompositionLocalProvider(LocalOnChatItemExpand provides onExpandItem) {
         Box(modifier = modifier.clipToBounds()) {
             LazyColumn(
@@ -828,6 +860,7 @@ internal fun AgentConversationMessages(
                 verticalArrangement = Arrangement.Top,
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(edgeFadeModifier)
                     .captureGlassBackdrop(messagesBackdrop)
                     .scrollEndHaptic()
                     .nestedScroll(historyPaging.scrollConnection)
@@ -847,11 +880,11 @@ internal fun AgentConversationMessages(
                         )
                     }
                 }
-                items(
+                itemsIndexed(
                     items = timelineEntries,
-                    key = { it.key },
-                    contentType = { it.contentType() },
-                ) { entry ->
+                    key = { _, it -> it.key },
+                    contentType = { _, it -> it.contentType() },
+                ) { index, entry ->
                     val itemModifier = Modifier.animateItem(
                         fadeInSpec = tween(durationMillis = 180),
                         placementSpec = null,
@@ -862,9 +895,12 @@ internal fun AgentConversationMessages(
                     when (entry) {
                         is AgentTimelineEntry.Message -> {
                             val message = entry.message
+                            val mergeTopWithWorkProcess = message is AgentMessageUi &&
+                                timelineEntries.getOrNull(index - 1) is AgentTimelineEntry.WorkProcess
                             ChatMessageItem(
                                 message = message,
                                 assistantOverlay = assistantOverlay,
+                                mergeTopWithWorkProcess = mergeTopWithWorkProcess,
                                 retainedStreamingState = (message as? AgentMessageUi)
                                     ?.let { streamingMarkdownStates[it.id] },
                                 onSuggestionClick = onSuggestionClick,
@@ -893,11 +929,14 @@ internal fun AgentConversationMessages(
                         }
 
                         is AgentTimelineEntry.WorkProcess -> {
+                            val mergeBottomWithAssistant =
+                                (timelineEntries.getOrNull(index + 1) as? AgentTimelineEntry.Message)?.message is AgentMessageUi
                             AgentWorkProcess(
                                 id = entry.key,
                                 active = entry.key == activeWorkProcessKey,
                                 messages = entry.messages,
                                 assistantOverlay = assistantOverlay,
+                                mergeBottomWithAssistant = mergeBottomWithAssistant,
                                 onOpenBrowser = onOpenBrowser,
                                 currentBrowserMessageId = currentBrowserMessageId,
                                 retainedStreamingStates = streamingMarkdownStates,
@@ -1501,6 +1540,12 @@ private fun FlatEmptyChatState(
     val cardSurface = resolveChatMessageCardSurface(chatBg, palette.isDark)
     val cardBorder = resolveChatMessageCardBorder(chatBg, palette.isDark)
     val panelShape = RoundedCornerShape(20.dp)
+    // 柔和渐变下不包硬白盒；仅相册图片壁纸且用户开启卡片底板时，才叠一层轻雾透底保证字迹清楚。
+    val emptyCardSurface = if (chatBg.type == ChatBackgroundType.CUSTOM_IMAGE && cardSurface != null) {
+        cardSurface.copy(alpha = (cardSurface.alpha * 0.86f).coerceAtMost(0.78f))
+    } else {
+        null
+    }
 
     Column(
         modifier = modifier
@@ -1509,11 +1554,11 @@ private fun FlatEmptyChatState(
         verticalArrangement = Arrangement.Bottom,
         horizontalAlignment = Alignment.Start,
     ) {
-        val innerModifier = if (cardSurface != null) {
+        val innerModifier = if (emptyCardSurface != null) {
             Modifier
                 .fillMaxWidth()
                 .clip(panelShape)
-                .background(cardSurface, panelShape)
+                .background(emptyCardSurface, panelShape)
                 .border(0.5.dp, cardBorder, panelShape)
                 .padding(horizontal = 18.dp, vertical = 16.dp)
         } else {

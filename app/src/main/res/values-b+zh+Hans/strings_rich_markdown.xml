@@ -92,4 +92,5 @@
     <string name="flat_settings_search_hint">搜索设置</string>
     <string name="flat_settings_search_empty">未找到匹配的设置项</string>
     <string name="flat_settings_about_menu">关于与帮助</string>
+    <string name="chat_bg_surface_transparent">无底板</string>
 </resources>

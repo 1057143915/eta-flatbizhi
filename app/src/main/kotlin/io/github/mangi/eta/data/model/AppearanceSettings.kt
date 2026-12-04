@@ -16,6 +16,7 @@ enum class ChatBackgroundType(val persistedValue: String) {
 
 @Serializable
 enum class ChatMessageSurfaceStyle(val persistedValue: String) {
+    TRANSPARENT("transparent"),
     SOLID_CARD("solid_card"),
     TRANSLUCENT_CARD("translucent_card");
 

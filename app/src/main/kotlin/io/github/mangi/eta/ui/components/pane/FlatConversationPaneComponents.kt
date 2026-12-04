@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -26,8 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
@@ -65,17 +66,10 @@ internal data class FlatPaneNavEntry(
 )
 
 /**
- * 侧栏顶部：默认是「品牌标题 + 搜索按钮」，激活搜索后整行换成搜索胶囊。
- *
- * 两种形态共享同一行高度与左右留白，切换时不会跳位；
- * 搜索态不显示标题，是为了把宽度全部让给输入框（长历史标题检索是主要用途）。
+ * 侧栏顶部：仅呈现清爽品牌标题（搜索入口已下移到底部单手胶囊栏）。
  */
 @Composable
 internal fun FlatPaneHeader(
-    query: String,
-    isSearching: Boolean,
-    onSearchActiveChange: (Boolean) -> Unit,
-    onSearchChange: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = rememberFlatChatPalette()
@@ -87,48 +81,20 @@ internal fun FlatPaneHeader(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(safeInsets)
-            .padding(start = 18.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
-            .heightIn(min = 44.dp),
+            .padding(start = 18.dp, end = 16.dp, top = 10.dp, bottom = 8.dp)
+            .heightIn(min = 40.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (isSearching) {
-            SearchField(
-                query = query,
-                palette = palette,
-                onSearchChange = onSearchChange,
-                onClose = {
-                    onSearchChange("")
-                    onSearchActiveChange(false)
-                },
-                modifier = Modifier.weight(1f),
-            )
-        } else {
-            Text(
-                text = stringResource(R.string.flat_pane_brand_title),
-                style = MiuixTheme.textStyles.title1.copy(
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = palette.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            FlatCircleIconButton(
-                onClick = { onSearchActiveChange(true) },
-                size = 38.dp,
-                contentDescription = stringResource(R.string.flat_pane_search_open),
-                palette = palette,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = palette.textPrimary,
-                )
-            }
-        }
+        Text(
+            text = stringResource(R.string.flat_pane_brand_title),
+            style = MiuixTheme.textStyles.title1.copy(
+                fontSize = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            color = palette.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -137,17 +103,16 @@ private fun SearchField(
     query: String,
     palette: FlatChatPalette,
     onSearchChange: (String) -> Unit,
-    onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val hint = stringResource(R.string.flat_pane_search_hint)
     Row(
         modifier = modifier
-            .heightIn(min = 40.dp)
+            .heightIn(min = 42.dp)
             .clip(CircleShape)
             .background(palette.surfaceMuted, CircleShape)
             .border(0.5.dp, palette.borderSubtle, CircleShape)
-            .padding(start = 12.dp, end = 6.dp),
+            .padding(start = 13.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -179,19 +144,21 @@ private fun SearchField(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onClose),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = null,
-                modifier = Modifier.size(15.dp),
-                tint = palette.textSecondary,
-            )
+        if (query.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable { onSearchChange("") },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp),
+                    tint = palette.textSecondary,
+                )
+            }
         }
     }
 }
@@ -364,21 +331,19 @@ internal fun FlatConversationRow(
             }
         }
 
-        if (selected) {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onMoreClick),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MoreHoriz,
-                    contentDescription = null,
-                    modifier = Modifier.size(17.dp),
-                    tint = palette.textSecondary,
-                )
-            }
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onMoreClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MoreVert,
+                contentDescription = null,
+                modifier = Modifier.size(17.dp),
+                tint = palette.textSecondary.copy(alpha = if (selected) 0.90f else 0.58f),
+            )
         }
     }
 }
@@ -398,12 +363,13 @@ private fun Modifier.combinedLongClick(
 }
 
 /**
- * 底部悬浮操作栏：左侧「新对话」主胶囊，右侧权限与设置两个圆形按钮。
+ * Grok 式底部操作栏：左侧常驻圆角搜索胶囊，右侧权限与设置两个圆形按钮。
  */
 @Composable
 internal fun FlatPaneBottomBar(
+    query: String,
+    onSearchChange: (String) -> Unit,
     hasPermissionAttention: Boolean,
-    onNewConversation: () -> Unit,
     onOpenPermissions: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -415,38 +381,17 @@ internal fun FlatPaneBottomBar(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(navInsets)
+            .windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBars))
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 46.dp)
-                .clip(CircleShape)
-                .background(MiuixTheme.colorScheme.primary, CircleShape)
-                .clickable(onClick = onNewConversation)
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Edit,
-                contentDescription = null,
-                modifier = Modifier.size(17.dp),
-                tint = Color.White,
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.flat_pane_new_chat),
-                style = MiuixTheme.textStyles.button.copy(
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = Color.White,
-                maxLines = 1,
-            )
-        }
+        SearchField(
+            query = query,
+            palette = palette,
+            onSearchChange = onSearchChange,
+            modifier = Modifier.weight(1f),
+        )
 
         FlatCircleIconButton(
             onClick = onOpenPermissions,

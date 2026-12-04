@@ -92,4 +92,5 @@
     <string name="flat_settings_search_hint">搜尋設定</string>
     <string name="flat_settings_search_empty">找不到相符的設定項目</string>
     <string name="flat_settings_about_menu">關於與說明</string>
+    <string name="chat_bg_surface_transparent">無底板</string>
 </resources>

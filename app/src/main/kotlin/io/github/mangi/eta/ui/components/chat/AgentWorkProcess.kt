@@ -54,7 +54,9 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -95,6 +97,7 @@ internal fun AgentWorkProcess(
     id: String,
     messages: List<AgentChatMessageUi>,
     assistantOverlay: Boolean = false,
+    mergeBottomWithAssistant: Boolean = false,
     onOpenBrowser: () -> Unit,
     currentBrowserMessageId: String?,
     retainedStreamingStates: Map<String, StreamingMarkdownState>,
@@ -119,19 +122,60 @@ internal fun AgentWorkProcess(
     val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
     val cardSurface = if (assistantOverlay) null else resolveChatMessageCardSurface(chatBg, isDark)
     val cardBorder = if (assistantOverlay) Color.Transparent else resolveChatMessageCardBorder(chatBg, isDark)
-    val cardShape = RoundedCornerShape(16.dp)
-    val containerModifier = if (cardSurface != null) {
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 4.dp)
-            .clip(cardShape)
-            .background(cardSurface, cardShape)
-            .border(0.5.dp, cardBorder, cardShape)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-    } else {
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = if (assistantOverlay) 16.dp else 20.dp, vertical = 2.dp)
+    val containerModifier = when {
+        cardSurface != null && mergeBottomWithAssistant -> {
+            val topJoinedShape = RoundedCornerShape(
+                topStart = 18.dp,
+                topEnd = 18.dp,
+                bottomStart = 0.dp,
+                bottomEnd = 0.dp,
+            )
+            modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 0.dp)
+                .clip(topJoinedShape)
+                .background(cardSurface, topJoinedShape)
+                .drawBehind {
+                    val r = 18.dp.toPx()
+                    val stroke = 0.5.dp.toPx()
+                    if (cardBorder.alpha > 0f) {
+                        val path = Path().apply {
+                            moveTo(0f, size.height)
+                            lineTo(0f, r)
+                            quadraticTo(0f, 0f, r, 0f)
+                            lineTo(size.width - r, 0f)
+                            quadraticTo(size.width, 0f, size.width, r)
+                            lineTo(size.width, size.height)
+                        }
+                        drawPath(path, color = cardBorder, style = Stroke(width = stroke))
+                        val inset = 16.dp.toPx()
+                        if (size.width > inset * 2f) {
+                            drawLine(
+                                color = cardBorder.copy(alpha = cardBorder.alpha * 0.65f),
+                                start = Offset(inset, size.height - stroke / 2f),
+                                end = Offset(size.width - inset, size.height - stroke / 2f),
+                                strokeWidth = stroke,
+                            )
+                        }
+                    }
+                }
+                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp)
+        }
+        cardSurface != null -> {
+            val cardShape = RoundedCornerShape(16.dp)
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 4.dp)
+                .clip(cardShape)
+                .background(cardSurface, cardShape)
+                .border(0.5.dp, cardBorder, cardShape)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        }
+        else -> {
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = if (assistantOverlay) 16.dp else 20.dp, vertical = 2.dp)
+        }
     }
 
     Column(

@@ -35,7 +35,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -141,17 +140,11 @@ internal fun ConversationPanePanel(
     val flatPalette = rememberFlatChatPalette()
     val query = state.searchQuery.trim()
     val isSearching = query.isNotBlank()
-    var searchExpanded by rememberSaveable { mutableStateOf(false) }
     val groups = remember(state.conversations) { state.conversations.groupForDrawer() }
     val containerColor = if (isFlatShell) flatPalette.pageBackground else conversationPaneContainerColor()
     val paneBackdrop = if (isFlatShell) null else rememberGlassBackdrop(containerColor)
     val barInsets = remember { PaneBarInsets() }
     val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(isRevealed, query) {
-        if (!isRevealed && query.isEmpty()) {
-            searchExpanded = false
-        }
-    }
     LaunchedEffect(listState.isScrollInProgress) {
         if (listState.isScrollInProgress) keyboard?.hide()
     }
@@ -287,18 +280,12 @@ internal fun ConversationPanePanel(
                     }
                     if (isFlatShell) {
                         FlatPaneHeader(
-                            query = state.searchQuery,
-                            isSearching = searchExpanded || isSearching,
-                            onSearchActiveChange = { active ->
-                                searchExpanded = active
-                                if (!active) keyboard?.hide()
-                            },
-                            onSearchChange = onSearchChange,
                             modifier = Modifier.background(containerColor),
                         )
                         FlatPaneBottomBar(
+                            query = state.searchQuery,
+                            onSearchChange = onSearchChange,
                             hasPermissionAttention = hasPermissionAttention,
-                            onNewConversation = onNewConversation,
                             onOpenPermissions = onOpenPermissions,
                             onOpenSettings = onOpenSettings,
                             modifier = Modifier.background(containerColor.copy(alpha = 0.96f)),
@@ -567,6 +554,7 @@ private fun ConversationHistoryRow(
         if (isFlatShell) {
             val title = conversation.title.ifBlank { conversation.preview }
             val subtitle = conversation.characterName?.takeIf { it != title }
+                ?: conversation.timeLabel.takeIf { it.isNotBlank() }
             FlatConversationRow(
                 title = title,
                 subtitle = subtitle,

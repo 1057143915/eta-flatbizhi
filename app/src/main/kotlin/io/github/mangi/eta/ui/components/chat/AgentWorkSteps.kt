@@ -2,6 +2,7 @@ package io.github.mangi.eta.ui.components.chat
 
 import androidx.compose.runtime.Immutable
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.ThinkingMessageUi
@@ -33,6 +34,9 @@ internal sealed interface AgentWorkStep {
  */
 internal fun List<AgentChatMessageUi>.toWorkSteps(): List<AgentWorkStep> = buildList {
     val run = mutableListOf<ToolActivityMessageUi>()
+    val lastTaskListIndex = this@toWorkSteps.indexOfLast { message ->
+        message is ToolActivityMessageUi && message.toolName == AgentTaskListToolCatalog.TOOL_NAME
+    }
 
     fun flushRun() {
         when (run.size) {
@@ -43,7 +47,13 @@ internal fun List<AgentChatMessageUi>.toWorkSteps(): List<AgentWorkStep> = build
         run.clear()
     }
 
-    this@toWorkSteps.forEach { message ->
+    this@toWorkSteps.forEachIndexed { index, message ->
+        if (message is ToolActivityMessageUi &&
+            message.toolName == AgentTaskListToolCatalog.TOOL_NAME &&
+            index != lastTaskListIndex
+        ) {
+            return@forEachIndexed
+        }
         if (message is ToolActivityMessageUi && message.toolName !in UNGROUPED_TOOLS) {
             if (run.isNotEmpty() && run.first().toolName != message.toolName) flushRun()
             run += message
@@ -55,7 +65,11 @@ internal fun List<AgentChatMessageUi>.toWorkSteps(): List<AgentWorkStep> = build
     flushRun()
 }
 
-private val UNGROUPED_TOOLS = setOf("browser_use", "subagent")
+private val UNGROUPED_TOOLS = setOf(
+    "browser_use",
+    "subagent",
+    AgentTaskListToolCatalog.TOOL_NAME,
+)
 
 /** 折叠后的工作过程摘要所需计数。 */
 internal data class AgentWorkSummary(
@@ -64,11 +78,19 @@ internal data class AgentWorkSummary(
     val failedCount: Int,
 )
 
-internal fun List<AgentChatMessageUi>.workSummary(): AgentWorkSummary = AgentWorkSummary(
-    thinkingCount = count { it is ThinkingMessageUi },
-    toolCount = count { it is ToolActivityMessageUi },
-    failedCount = count { it is ToolActivityMessageUi && it.status == ToolActivityStatusUi.Failed },
-)
+internal fun List<AgentChatMessageUi>.workSummary(): AgentWorkSummary {
+    val externalToolCount = count {
+        it is ToolActivityMessageUi && it.toolName != AgentTaskListToolCatalog.TOOL_NAME
+    }
+    val hasTaskList = any {
+        it is ToolActivityMessageUi && it.toolName == AgentTaskListToolCatalog.TOOL_NAME
+    }
+    return AgentWorkSummary(
+        thinkingCount = count { it is ThinkingMessageUi },
+        toolCount = if (externalToolCount > 0) externalToolCount else if (hasTaskList) 1 else 0,
+        failedCount = count { it is ToolActivityMessageUi && it.status == ToolActivityStatusUi.Failed },
+    )
+}
 
 /**
  * 折叠行下方的一行结果。成功的常态结果（如“完成”）不占行；终端输出取最后一行，

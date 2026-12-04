@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -80,11 +81,24 @@ internal fun FlatTopBarContainer(
     palette: FlatChatPalette = rememberFlatChatPalette(),
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val hasCustomBg = LocalAppearanceSettings.current.chatBackground.type != ChatBackgroundType.NONE
+    val bgType = LocalAppearanceSettings.current.chatBackground.type
+    val bgModifier = when (bgType) {
+        ChatBackgroundType.NONE -> Modifier.background(palette.pageBackground)
+        ChatBackgroundType.PRESET_GRADIENT -> Modifier
+        ChatBackgroundType.CUSTOM_IMAGE -> {
+            val topTint = if (palette.isDark) Color.Black else Color(0xFFF8F9FC)
+            Modifier.background(
+                Brush.verticalGradient(
+                    0f to topTint.copy(alpha = 0.36f),
+                    1f to Color.Transparent,
+                ),
+            )
+        }
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (hasCustomBg) Modifier else Modifier.background(palette.pageBackground)),
+            .then(bgModifier),
         content = content,
     )
 }

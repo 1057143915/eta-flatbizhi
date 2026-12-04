@@ -56,10 +56,19 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
                 val importedPath = ChatBackgroundStorage.importWallpaper(context, uri)
                 if (!importedPath.isNullOrBlank()) {
                     AppearanceSettingsRepository.update { current ->
+                        val switchingIntoImage = current.chatBackground.type != ChatBackgroundType.CUSTOM_IMAGE
                         current.copy(
                             chatBackground = current.chatBackground.copy(
                                 type = ChatBackgroundType.CUSTOM_IMAGE,
                                 customImagePath = importedPath,
+                                blurDp = if (switchingIntoImage) 6f else current.chatBackground.blurDp,
+                                dimAlpha = if (switchingIntoImage) 0.22f else current.chatBackground.dimAlpha,
+                                surfaceStyle = if (switchingIntoImage) {
+                                    io.github.mangi.eta.data.model.ChatMessageSurfaceStyle.TRANSLUCENT_CARD
+                                } else {
+                                    current.chatBackground.surfaceStyle
+                                },
+                                cardAlpha = if (switchingIntoImage) 0.82f else current.chatBackground.cardAlpha,
                             ),
                         )
                     }

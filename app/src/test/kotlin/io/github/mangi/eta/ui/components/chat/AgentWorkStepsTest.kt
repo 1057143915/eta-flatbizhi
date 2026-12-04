@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.components.chat
 
+import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
 import io.github.mangi.eta.ui.model.ThinkingMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityStatusUi
@@ -92,6 +93,32 @@ class AgentWorkStepsTest {
     @Test
     fun runningToolHasNoOutcome() {
         assertNull(tool("t1", "read_file", status = ToolActivityStatusUi.Running, resultSummary = "x").outcomeLine())
+    }
+
+    @Test
+    fun repeatedTaskListUpdatesCollapseToLatestEntry() {
+        val messages = listOf(
+            tool("task1", AgentTaskListToolCatalog.TOOL_NAME),
+            tool("r1", "read_file"),
+            tool("task2", AgentTaskListToolCatalog.TOOL_NAME),
+            tool("r2", "read_memory"),
+            tool("task3", AgentTaskListToolCatalog.TOOL_NAME),
+        )
+        val steps = messages.toWorkSteps()
+
+        assertEquals(listOf("r1", "r2", "task3"), steps.map { it.key })
+        val summary = messages.workSummary()
+        assertEquals(2, summary.toolCount)
+    }
+
+    @Test
+    fun workSummaryCountsSingleTaskListWhenNoOtherToolsExist() {
+        val summary = listOf(
+            tool("task1", AgentTaskListToolCatalog.TOOL_NAME),
+            tool("task2", AgentTaskListToolCatalog.TOOL_NAME),
+        ).workSummary()
+
+        assertEquals(1, summary.toolCount)
     }
 
     private fun tool(
