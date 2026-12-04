@@ -164,12 +164,13 @@ internal object RichBlockParser {
         if (!valid) return null
 
         val maxLen = cleanSeries.maxOfOrNull { it.values.size } ?: 0
-        val resolvedLabels = if (dto.labels.isNotEmpty()) {
-            dto.labels
-        } else if (maxLen > 0) {
-            List(maxLen) { idx -> "${idx + 1}" }
-        } else {
-            emptyList()
+        val xAxisLabels = extractXAxisLabels(dto.xAxis)
+        val resolvedLabels = when {
+            dto.labels.isNotEmpty() -> dto.labels
+            dto.categories.isNotEmpty() -> dto.categories
+            xAxisLabels.isNotEmpty() -> xAxisLabels
+            maxLen > 0 -> List(maxLen) { idx -> "${idx + 1}" }
+            else -> emptyList()
         }
 
         return ChartBlockSpec(
@@ -183,46 +184,79 @@ internal object RichBlockParser {
         )
     }
 
+    private fun extractXAxisLabels(xAxis: JsonElement?): List<String> = when (xAxis) {
+        is JsonArray -> xAxis.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
+        is JsonObject -> extractXAxisLabels(xAxis["data"] ?: xAxis["categories"] ?: xAxis["labels"])
+        else -> emptyList()
+    }
+
     fun parseImageGrid(rawBody: String): ImageGridSpec? {
         val trimmed = rawBody.trim()
-        val (title, rawItems) = if (trimmed.startsWith("[")) {
-            val arrayItems = runCatching { json.decodeFromString<List<ImageGridItemDto>>(trimmed) }.getOrNull()
-                ?: return null
-            null to arrayItems
-        } else {
-            val dto = runCatching { json.decodeFromString<ImageGridPayloadDto>(trimmed) }.getOrNull()
-                ?: return null
-            dto.title to dto.items
+        if (trimmed.isEmpty()) return null
+        val root = runCatching { json.parseToJsonElement(trimmed) }.getOrNull() ?: return null
+        val title: String?
+        val rawArray: JsonArray
+        when (root) {
+            is JsonArray -> {
+                title = null
+                rawArray = root
+            }
+            is JsonObject -> {
+                title = root.stringProp("title", "name", "heading")
+                val preferred = listOf("items", "images", "photos", "gallery", "list", "data")
+                    .firstNotNullOfOrNull { key -> root[key] as? JsonArray }
+                rawArray = preferred
+                    ?: (root.values.firstOrNull { it is JsonArray } as? JsonArray)
+                    ?: return null
+            }
+            else -> return null
         }
-        val items = rawItems
-            .mapNotNull { item ->
-                val url = listOf(item.url, item.src, item.path)
-                    .firstOrNull { it.isNotBlank() }
-                    ?.trim()
-                    .orEmpty()
-                if (url.isEmpty()) return@mapNotNull null
-                val caption = (item.caption ?: item.alt ?: item.title)
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() }
-                ImageGridItemSpec(
-                    url = url,
-                    caption = caption,
-                    aspectRatio = item.aspectRatio?.takeIf { it.isFinite() && it > 0.1f && it < 10f },
-                )
+
+        val items = rawArray
+            .mapNotNull { elem ->
+                when (elem) {
+                    is JsonPrimitive -> {
+                        val url = elem.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                        ImageGridItemSpec(url = url, caption = null)
+                    }
+                    is JsonObject -> {
+                        val url = elem.stringProp("url", "src", "path", "image", "uri", "link", "href")
+                            ?: return@mapNotNull null
+                        val caption = elem.stringProp("caption", "alt", "title", "label", "description", "desc", "text")
+                        val ratio = elem.floatProp("aspectRatio", "ratio")
+                            ?.takeIf { it.isFinite() && it > 0.1f && it < 10f }
+                        ImageGridItemSpec(
+                            url = url,
+                            caption = caption,
+                            aspectRatio = ratio,
+                        )
+                    }
+                    else -> null
+                }
             }
             .take(4)
         if (items.isEmpty()) return null
-        return ImageGridSpec(
-            title = title?.trim()?.takeIf { it.isNotEmpty() },
-            items = items,
-        )
+        return ImageGridSpec(title = title, items = items)
     }
+
+    private fun JsonObject.stringProp(vararg keys: String): String? =
+        keys.firstNotNullOfOrNull { key ->
+            (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        }
+
+    private fun JsonObject.floatProp(vararg keys: String): Float? =
+        keys.firstNotNullOfOrNull { key ->
+            (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.toFloatOrNull()
+        }
 
     fun parseTaskStatus(rawBody: String): TaskStatusSpec? {
         val dto = runCatching { json.decodeFromString<TaskStatusPayloadDto>(rawBody.trim()) }.getOrNull()
             ?: return null
-        val title = dto.title?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val steps = dto.steps.mapNotNull { step ->
+        val title = (dto.title ?: dto.name ?: dto.task)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val rawSteps = listOf(dto.steps, dto.tasks, dto.items, dto.subtasks, dto.stages)
+            .firstOrNull { it.isNotEmpty() }
+            .orEmpty()
+        val steps = rawSteps.mapNotNull { step ->
             val stepTitle = (step.title ?: step.name ?: step.label)?.trim()?.takeIf { it.isNotEmpty() }
                 ?: return@mapNotNull null
             val stepDetail = (step.detail ?: step.description)?.trim()?.takeIf { it.isNotEmpty() }
@@ -232,14 +266,14 @@ internal object RichBlockParser {
                 state = parseTaskState(step.state ?: step.status, fallback = TaskStepState.Pending),
             )
         }
-        val status = parseTaskState(dto.status, fallback = TaskStepState.Running)
+        val status = parseTaskState(dto.status ?: dto.state, fallback = TaskStepState.Running)
         val progress = dto.progress
             ?.takeIf { it.isFinite() }
             ?.let { if (it > 1f && it <= 100f) it / 100f else it }
             ?.coerceIn(0f, 1f)
         return TaskStatusSpec(
             title = title,
-            summary = dto.summary?.trim()?.takeIf { it.isNotEmpty() },
+            summary = (dto.summary ?: dto.description)?.trim()?.takeIf { it.isNotEmpty() },
             status = status,
             progress = progress,
             steps = steps,
@@ -258,11 +292,15 @@ internal object RichBlockParser {
     fun parseInteractiveUi(rawBody: String): InteractiveUiSpec? {
         val dto = runCatching { json.decodeFromString<InteractiveUiPayloadDto>(rawBody.trim()) }.getOrNull()
             ?: return null
-        val controls = dto.controls.mapIndexedNotNull { index, item ->
+        val rawControls = listOf(dto.controls, dto.fields, dto.items, dto.questions, dto.inputs)
+            .firstOrNull { it.isNotEmpty() }
+            .orEmpty()
+        val controls = rawControls.mapIndexedNotNull { index, item ->
             val kind = parseUiControlKind(item.kind ?: item.type) ?: return@mapIndexedNotNull null
-            val label = item.label?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapIndexedNotNull null
+            val label = (item.label ?: item.title ?: item.name)?.trim()?.takeIf { it.isNotEmpty() }
+                ?: return@mapIndexedNotNull null
             val id = item.id?.trim()?.takeIf { it.isNotEmpty() } ?: "field_${index + 1}"
-            val options = parseUiOptions(item.options)
+            val options = parseUiOptions(item.options ?: item.choices)
             when (kind) {
                 UiControlKind.Radio, UiControlKind.Checkbox, UiControlKind.Segmented ->
                     if (options.isEmpty()) return@mapIndexedNotNull null
@@ -293,7 +331,7 @@ internal object RichBlockParser {
             id = dto.id?.trim()?.takeIf { it.isNotEmpty() },
             title = dto.title?.trim()?.takeIf { it.isNotEmpty() },
             description = dto.description?.trim()?.takeIf { it.isNotEmpty() },
-            submitLabel = dto.submitLabel?.trim()?.takeIf { it.isNotEmpty() },
+            submitLabel = (dto.submitLabel ?: dto.submit)?.trim()?.takeIf { it.isNotEmpty() },
             controls = controls,
         )
     }
@@ -338,7 +376,9 @@ internal object RichBlockParser {
 
         val dto = runCatching { json.decodeFromString<DocumentPayloadDto>(trimmed) }.getOrNull()
         if (dto != null) {
-            val content = (dto.content ?: dto.body)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val content = listOf(dto.content, dto.body, dto.text, dto.markdown)
+                .firstNotNullOfOrNull { it?.trim()?.takeIf(String::isNotEmpty) }
+                ?: return null
             val title = dto.title?.trim()?.takeIf { it.isNotEmpty() }
                 ?: extractFirstHeading(content)
                 ?: "Untitled"
@@ -347,7 +387,7 @@ internal object RichBlockParser {
                 title = title,
                 kind = parseDocumentKind(dto.kind ?: dto.type),
                 content = content,
-                summary = dto.summary?.trim()?.takeIf { it.isNotEmpty() },
+                summary = (dto.summary ?: dto.description)?.trim()?.takeIf { it.isNotEmpty() },
                 editable = dto.editable,
             )
         }
@@ -412,7 +452,12 @@ internal object RichBlockParser {
         val title: String? = null,
         val description: String? = null,
         val submitLabel: String? = null,
+        val submit: String? = null,
         val controls: List<UiControlDto> = emptyList(),
+        val fields: List<UiControlDto> = emptyList(),
+        val items: List<UiControlDto> = emptyList(),
+        val questions: List<UiControlDto> = emptyList(),
+        val inputs: List<UiControlDto> = emptyList(),
     )
 
     @Serializable
@@ -421,9 +466,12 @@ internal object RichBlockParser {
         val kind: String? = null,
         val type: String? = null,
         val label: String? = null,
+        val title: String? = null,
+        val name: String? = null,
         val description: String? = null,
         val required: Boolean = false,
         val options: JsonElement? = null,
+        val choices: JsonElement? = null,
         val defaultValue: String? = null,
         val defaultValues: List<String> = emptyList(),
         val min: Float = 0f,
@@ -442,7 +490,10 @@ internal object RichBlockParser {
         val type: String? = null,
         val content: String? = null,
         val body: String? = null,
+        val text: String? = null,
+        val markdown: String? = null,
         val summary: String? = null,
+        val description: String? = null,
         val editable: Boolean = true,
     )
 
@@ -453,6 +504,8 @@ internal object RichBlockParser {
         val subtitle: String? = null,
         val unit: String? = null,
         val labels: List<String> = emptyList(),
+        val categories: List<String> = emptyList(),
+        val xAxis: JsonElement? = null,
         val series: List<ChartSeriesDto> = emptyList(),
         val slices: List<ChartSliceDto> = emptyList(),
         val data: List<ChartSliceDto> = emptyList(),
@@ -478,29 +531,20 @@ internal object RichBlockParser {
     )
 
     @Serializable
-    private data class ImageGridPayloadDto(
-        val title: String? = null,
-        val items: List<ImageGridItemDto> = emptyList(),
-    )
-
-    @Serializable
-    private data class ImageGridItemDto(
-        val url: String = "",
-        val src: String = "",
-        val path: String = "",
-        val caption: String? = null,
-        val alt: String? = null,
-        val title: String? = null,
-        val aspectRatio: Float? = null,
-    )
-
-    @Serializable
     private data class TaskStatusPayloadDto(
         val title: String? = null,
+        val name: String? = null,
+        val task: String? = null,
         val summary: String? = null,
+        val description: String? = null,
         val status: String? = null,
+        val state: String? = null,
         val progress: Float? = null,
         val steps: List<TaskStepDto> = emptyList(),
+        val tasks: List<TaskStepDto> = emptyList(),
+        val items: List<TaskStepDto> = emptyList(),
+        val subtasks: List<TaskStepDto> = emptyList(),
+        val stages: List<TaskStepDto> = emptyList(),
     )
 
     @Serializable

@@ -303,4 +303,105 @@ class RichBlockParserTest {
         assertEquals(listOf("自然搜索", "社交分享", "直接访问", "付费广告"), donut.slices.map { it.label })
         assertEquals(listOf(40f, 25f, 20f, 15f), donut.slices.map { it.value })
     }
+
+    @Test
+    fun parseImageGridAcceptsImagesKeyCustomArrayKeyAndBareStringUrls() {
+        val imagesKeyGrid = RichBlockParser.parseImageGrid(
+            """
+            {
+              "name": "测试图集",
+              "images": [
+                { "src": "https://picsum.photos/id/1015/800/500", "alt": "山谷" },
+                { "href": "https://example.com/2.jpg", "description": "湖泊", "ratio": 1.5 }
+              ]
+            }
+            """.trimIndent(),
+        )
+        assertNotNull(imagesKeyGrid)
+        assertEquals("测试图集", imagesKeyGrid!!.title)
+        assertEquals(2, imagesKeyGrid.items.size)
+        assertEquals("https://picsum.photos/id/1015/800/500", imagesKeyGrid.items[0].url)
+        assertEquals("山谷", imagesKeyGrid.items[0].caption)
+        assertEquals("https://example.com/2.jpg", imagesKeyGrid.items[1].url)
+        assertEquals("湖泊", imagesKeyGrid.items[1].caption)
+        assertEquals(1.5f, imagesKeyGrid.items[1].aspectRatio!!, 0.001f)
+
+        val unknownKeyGrid = RichBlockParser.parseImageGrid(
+            """
+            {
+              "title": "任意数组键",
+              "pics": [
+                { "image": "/sdcard/a.png", "label": "本地" }
+              ]
+            }
+            """.trimIndent(),
+        )
+        assertNotNull(unknownKeyGrid)
+        assertEquals("/sdcard/a.png", unknownKeyGrid!!.items.single().url)
+        assertEquals("本地", unknownKeyGrid.items.single().caption)
+
+        val bareUrlsGrid = RichBlockParser.parseImageGrid("""["https://a.jpg", "/sdcard/b.png"]""")
+        assertNotNull(bareUrlsGrid)
+        assertEquals(listOf("https://a.jpg", "/sdcard/b.png"), bareUrlsGrid!!.items.map { it.url })
+    }
+
+    @Test
+    fun parseChartTaskUiAndDocAcceptSynonymFields() {
+        val bar = RichBlockParser.parseChart(
+            """
+            {
+              "type": "bar",
+              "xAxis": { "data": ["周一", "周二"] },
+              "series": [{ "name": "访问", "data": [10, 20] }]
+            }
+            """.trimIndent(),
+        )
+        assertNotNull(bar)
+        assertEquals(listOf("周一", "周二"), bar!!.labels)
+
+        val task = RichBlockParser.parseTaskStatus(
+            """
+            {
+              "name": "发布流程",
+              "description": "自动化发布",
+              "state": "working",
+              "tasks": [{ "title": "编译", "status": "done" }]
+            }
+            """.trimIndent(),
+        )
+        assertNotNull(task)
+        assertEquals("发布流程", task!!.title)
+        assertEquals("自动化发布", task.summary)
+        assertEquals(TaskStepState.Running, task.status)
+        assertEquals(TaskStepState.Completed, task.steps.single().state)
+
+        val form = RichBlockParser.parseInteractiveUi(
+            """
+            {
+              "title": "偏好收集",
+              "submit": "立即发送",
+              "fields": [
+                { "id": "mode", "type": "radio", "title": "模式", "choices": ["快", "稳"] }
+              ]
+            }
+            """.trimIndent(),
+        )
+        assertNotNull(form)
+        assertEquals("立即发送", form!!.submitLabel)
+        assertEquals("模式", form.controls.single().label)
+        assertEquals(listOf("快", "稳"), form.controls.single().options.map { it.label })
+
+        val doc = RichBlockParser.parseDocumentBlock(
+            """
+            {
+              "title": "发布说明",
+              "description": "摘要信息",
+              "markdown": "# 更新\n- 修复问题"
+            }
+            """.trimIndent(),
+        )
+        assertNotNull(doc)
+        assertEquals("摘要信息", doc!!.summary)
+        assertEquals("# 更新\n- 修复问题", doc.content)
+    }
 }
