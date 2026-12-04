@@ -35,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -95,6 +96,9 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import io.github.mangi.eta.ui.components.CharacterAvatar
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
+import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
+import io.github.mangi.eta.ui.components.chat.shell.LocalChatShellMode
+import io.github.mangi.eta.ui.components.chat.shell.rememberFlatChatPalette
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.label
@@ -133,13 +137,21 @@ internal fun ConversationPanePanel(
     modifier: Modifier = Modifier,
 ) {
     // state.conversations 已由 AgentAppState 按标题、预览与消息内容过滤。
+    val isFlatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
+    val flatPalette = rememberFlatChatPalette()
     val query = state.searchQuery.trim()
     val isSearching = query.isNotBlank()
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
     val groups = remember(state.conversations) { state.conversations.groupForDrawer() }
-    val containerColor = conversationPaneContainerColor()
-    val paneBackdrop = rememberGlassBackdrop(containerColor)
+    val containerColor = if (isFlatShell) flatPalette.pageBackground else conversationPaneContainerColor()
+    val paneBackdrop = if (isFlatShell) null else rememberGlassBackdrop(containerColor)
     val barInsets = remember { PaneBarInsets() }
     val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(isRevealed, query) {
+        if (!isRevealed && query.isEmpty()) {
+            searchExpanded = false
+        }
+    }
     LaunchedEffect(listState.isScrollInProgress) {
         if (listState.isScrollInProgress) keyboard?.hide()
     }
@@ -190,20 +202,58 @@ internal fun ConversationPanePanel(
                         ) {
                             if (!isSearching) {
                                 item(key = "pane_workbench") {
-                                    PaneWorkbenchSection(
-                                        activeModelLabel = activeModelLabel,
-                                        onOpenModelProviders = onOpenModelProviders,
-                                        onOpenCharacters = onOpenCharacters,
-                                        onOpenTools = onOpenTools,
-                                        onOpenSkills = onOpenSkills,
-                                        onOpenScheduledTasks = onOpenScheduledTasks,
-                                    )
+                                    if (isFlatShell) {
+                                        val modelSummary = activeModelLabel?.takeIf { it.isNotBlank() }
+                                            ?: stringResource(R.string.conversation_model_unconfigured)
+                                        FlatPaneNavSection(
+                                            entries = listOf(
+                                                FlatPaneNavEntry(
+                                                    icon = MiuixIcons.Glass.Processor,
+                                                    title = stringResource(R.string.conversation_dock_models),
+                                                    trailing = modelSummary,
+                                                    onClick = onOpenModelProviders,
+                                                ),
+                                                FlatPaneNavEntry(
+                                                    icon = MiuixIcons.Glass.Contacts,
+                                                    title = stringResource(R.string.conversation_dock_characters),
+                                                    onClick = onOpenCharacters,
+                                                ),
+                                                FlatPaneNavEntry(
+                                                    icon = MiuixIcons.Glass.GridView,
+                                                    title = stringResource(R.string.route_tools),
+                                                    onClick = onOpenTools,
+                                                ),
+                                                FlatPaneNavEntry(
+                                                    icon = MiuixIcons.Glass.BookOutline,
+                                                    title = stringResource(R.string.route_skills),
+                                                    onClick = onOpenSkills,
+                                                ),
+                                                FlatPaneNavEntry(
+                                                    icon = MiuixIcons.Glass.ClockOutline,
+                                                    title = stringResource(R.string.route_scheduled_tasks),
+                                                    onClick = onOpenScheduledTasks,
+                                                ),
+                                            ),
+                                        )
+                                    } else {
+                                        PaneWorkbenchSection(
+                                            activeModelLabel = activeModelLabel,
+                                            onOpenModelProviders = onOpenModelProviders,
+                                            onOpenCharacters = onOpenCharacters,
+                                            onOpenTools = onOpenTools,
+                                            onOpenSkills = onOpenSkills,
+                                            onOpenScheduledTasks = onOpenScheduledTasks,
+                                        )
+                                    }
                                 }
                             }
 
                             if (state.conversations.isEmpty()) {
                                 item(key = "pane_empty_conversations") {
-                                    EmptyConversations(isSearching = isSearching)
+                                    EmptyConversations(
+                                        isSearching = isSearching,
+                                        isFlatShell = isFlatShell,
+                                    )
                                 }
                             } else {
                                 groups.forEachIndexed { groupIndex, group ->
@@ -212,6 +262,7 @@ internal fun ConversationPanePanel(
                                             group = group,
                                             isFirstSection = groupIndex == 0,
                                             hasWorkbenchAbove = !isSearching,
+                                            isFlatShell = isFlatShell,
                                         )
                                     }
                                     items(
@@ -222,6 +273,7 @@ internal fun ConversationPanePanel(
                                             conversation = conversation,
                                             selected = conversation.id == state.selectedConversationId,
                                             backdrop = paneBackdrop,
+                                            isFlatShell = isFlatShell,
                                             onClick = { onConversationSelected(conversation.id) },
                                             onTogglePin = { onConversationTogglePin(conversation) },
                                             onRename = { onConversationRename(conversation) },
@@ -233,21 +285,41 @@ internal fun ConversationPanePanel(
                             }
                         }
                     }
-                    ConversationPaneTopBar(
-                        containerColor = containerColor,
-                        backdrop = paneBackdrop,
-                        onNewConversation = onNewConversation,
-                    )
-                    ConversationPaneBottomDock(
-                        query = state.searchQuery,
-                        isRevealed = isRevealed,
-                        hasPermissionAttention = hasPermissionAttention,
-                        containerColor = containerColor,
-                        backdrop = paneBackdrop,
-                        onSearchChange = onSearchChange,
-                        onOpenPermissions = onOpenPermissions,
-                        onOpenSettings = onOpenSettings,
-                    )
+                    if (isFlatShell) {
+                        FlatPaneHeader(
+                            query = state.searchQuery,
+                            isSearching = searchExpanded || isSearching,
+                            onSearchActiveChange = { active ->
+                                searchExpanded = active
+                                if (!active) keyboard?.hide()
+                            },
+                            onSearchChange = onSearchChange,
+                            modifier = Modifier.background(containerColor),
+                        )
+                        FlatPaneBottomBar(
+                            hasPermissionAttention = hasPermissionAttention,
+                            onNewConversation = onNewConversation,
+                            onOpenPermissions = onOpenPermissions,
+                            onOpenSettings = onOpenSettings,
+                            modifier = Modifier.background(containerColor.copy(alpha = 0.96f)),
+                        )
+                    } else {
+                        ConversationPaneTopBar(
+                            containerColor = containerColor,
+                            backdrop = paneBackdrop,
+                            onNewConversation = onNewConversation,
+                        )
+                        ConversationPaneBottomDock(
+                            query = state.searchQuery,
+                            isRevealed = isRevealed,
+                            hasPermissionAttention = hasPermissionAttention,
+                            containerColor = containerColor,
+                            backdrop = paneBackdrop,
+                            onSearchChange = onSearchChange,
+                            onOpenPermissions = onOpenPermissions,
+                            onOpenSettings = onOpenSettings,
+                        )
+                    }
                 },
             ) { measurables, constraints ->
                 val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
@@ -271,7 +343,7 @@ internal fun ConversationPanePanel(
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight()
                     .width(0.5.dp)
-                    .background(conversationPaneEdgeBorderColor()),
+                    .background(if (isFlatShell) flatPalette.borderSubtle else conversationPaneEdgeBorderColor()),
             )
         }
     }
@@ -409,21 +481,27 @@ private fun ConversationSectionHeader(
     group: ConversationDrawerGroup,
     isFirstSection: Boolean,
     hasWorkbenchAbove: Boolean,
+    isFlatShell: Boolean = false,
 ) {
     val label = group.localizedLabel()
+    val flatPalette = rememberFlatChatPalette()
     val topPadding = when {
-        isFirstSection && hasWorkbenchAbove -> ConversationPanelMetrics.FirstSectionTopPadding
+        isFirstSection && hasWorkbenchAbove -> if (isFlatShell) 18.dp else ConversationPanelMetrics.FirstSectionTopPadding
         isFirstSection -> 8.dp
         else -> ConversationPanelMetrics.SectionTopPadding
     }
-    val horizontalInset = ConversationPanelMetrics.PaneHorizontalPadding +
-        ConversationPanelMetrics.RowHorizontalPadding
+    val horizontalInset = if (isFlatShell) {
+        20.dp
+    } else {
+        ConversationPanelMetrics.PaneHorizontalPadding +
+            ConversationPanelMetrics.RowHorizontalPadding
+    }
 
     Text(
         text = label,
         style = MiuixTheme.textStyles.footnote1,
         fontWeight = FontWeight.Medium,
-        color = MiuixTheme.colorScheme.onBackgroundVariant,
+        color = if (isFlatShell) flatPalette.textSecondary else MiuixTheme.colorScheme.onBackgroundVariant,
         modifier = Modifier
             .fillMaxWidth()
             .padding(
@@ -442,6 +520,7 @@ private fun ConversationHistoryRow(
     conversation: ConversationSummaryUi,
     selected: Boolean,
     backdrop: Backdrop?,
+    isFlatShell: Boolean = false,
     onClick: () -> Unit,
     onTogglePin: () -> Unit,
     onRename: () -> Unit,
@@ -477,135 +556,172 @@ private fun ConversationHistoryRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = ConversationPanelMetrics.PaneHorizontalPadding),
+            .then(
+                if (isFlatShell) {
+                    Modifier.onGloballyPositioned { rowBounds = it.boundsInWindow() }
+                } else {
+                    Modifier.padding(horizontal = ConversationPanelMetrics.PaneHorizontalPadding)
+                },
+            ),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = ConversationPanelMetrics.RowMinHeight)
-                .onGloballyPositioned { rowBounds = it.boundsInWindow() }
-                .then(rowModifier)
-                .combinedClickable(
-                    onClick = onClick,
-                    onLongClick = {
-                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                        showActionMenu = true
-                    },
-                )
-                .padding(
-                    start = ConversationPanelMetrics.RowHorizontalPadding,
-                    end = if (selected) 8.dp else ConversationPanelMetrics.RowHorizontalPadding,
-                    top = ConversationPanelMetrics.RowVerticalPadding,
-                    bottom = ConversationPanelMetrics.RowVerticalPadding,
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (conversation.characterName != null) {
-                CharacterAvatar(
-                    name = conversation.characterName,
-                    avatarPath = conversation.characterAvatarPath,
-                    size = ConversationPanelMetrics.CharacterAvatarSize,
-                    shape = CircleShape,
-                    borderWidth = 0.5.dp,
-                    borderColor = avatarBorderColor,
-                )
-                Spacer(Modifier.width(ConversationPanelMetrics.CharacterAvatarGap))
-            }
+        if (isFlatShell) {
+            val title = conversation.title.ifBlank { conversation.preview }
+            val subtitle = conversation.characterName?.takeIf { it != title }
+            FlatConversationRow(
+                title = title,
+                subtitle = subtitle,
+                statusText = conversation.runStatus,
+                selected = selected,
+                isPinned = conversation.isPinned,
+                isActiveRun = conversation.isActiveRun,
+                characterAvatar = conversation.characterName?.let { name ->
+                    {
+                        CharacterAvatar(
+                            name = name,
+                            avatarPath = conversation.characterAvatarPath,
+                            size = 30.dp,
+                            shape = CircleShape,
+                            borderWidth = 0.5.dp,
+                            borderColor = avatarBorderColor,
+                        )
+                    }
+                },
+                onClick = onClick,
+                onLongClick = {
+                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                    showActionMenu = true
+                },
+                onMoreClick = { showActionMenu = true },
+            )
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = ConversationPanelMetrics.RowMinHeight)
+                    .onGloballyPositioned { rowBounds = it.boundsInWindow() }
+                    .then(rowModifier)
+                    .combinedClickable(
+                        onClick = onClick,
+                        onLongClick = {
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                            showActionMenu = true
+                        },
+                    )
+                    .padding(
+                        start = ConversationPanelMetrics.RowHorizontalPadding,
+                        end = if (selected) 8.dp else ConversationPanelMetrics.RowHorizontalPadding,
+                        top = ConversationPanelMetrics.RowVerticalPadding,
+                        bottom = ConversationPanelMetrics.RowVerticalPadding,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (conversation.characterName != null) {
+                    CharacterAvatar(
+                        name = conversation.characterName,
+                        avatarPath = conversation.characterAvatarPath,
+                        size = ConversationPanelMetrics.CharacterAvatarSize,
+                        shape = CircleShape,
+                        borderWidth = 0.5.dp,
+                        borderColor = avatarBorderColor,
+                    )
+                    Spacer(Modifier.width(ConversationPanelMetrics.CharacterAvatarGap))
+                }
 
-            Column(modifier = Modifier.weight(1f)) {
-                val title = conversation.title.ifBlank { conversation.preview }
-                Text(
-                    text = title,
-                    color = titleColor,
-                    style = MiuixTheme.textStyles.body1.copy(fontSize = 15.sp),
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                // 标题与角色名相同（如尚未发起首轮对话的角色会话）时不再重复第二行。
-                conversation.characterName?.takeIf { it != title }?.let { name ->
+                Column(modifier = Modifier.weight(1f)) {
+                    val title = conversation.title.ifBlank { conversation.preview }
                     Text(
-                        text = name,
-                        style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
-                        color = summaryColor,
+                        text = title,
+                        color = titleColor,
+                        style = MiuixTheme.textStyles.body1.copy(fontSize = 15.sp),
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                    // 标题与角色名相同（如尚未发起首轮对话的角色会话）时不再重复第二行。
+                    conversation.characterName?.takeIf { it != title }?.let { name ->
+                        Text(
+                            text = name,
+                            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
+                            color = summaryColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
+                    conversation.runStatus?.let { status ->
+                        Text(
+                            text = status,
+                            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
+                            color = accentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
+                }
+
+                if (conversation.isActiveRun) {
+                    Box(
+                        modifier = Modifier
+                            .padding(start = ConversationPanelMetrics.ActiveDotGap)
+                            .size(ConversationPanelMetrics.ActiveDotSize)
+                            .clip(CircleShape)
+                            .background(accentColor),
+                    )
+                } else if (conversation.isPinned) {
+                    Icon(
+                        imageVector = MiuixIcons.Glass.Pin,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .padding(start = 6.dp)
+                            .size(16.dp),
+                        tint = summaryColor.copy(alpha = 0.72f),
                     )
                 }
-                conversation.runStatus?.let { status ->
-                    Text(
-                        text = status,
-                        style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
-                        color = accentColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
+
+                if (selected) {
+                    val moreLabel = stringResource(R.string.action_more)
+                    Box(
+                        modifier = Modifier
+                            .padding(start = 4.dp)
+                            .glassPopupAnchor(
+                                anchor = moreAnchor,
+                                cornerRadius = 14.dp,
+                            )
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = moreLabel,
+                            ) {
+                                showActionMenu = true
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = MiuixIcons.Glass.More,
+                            contentDescription = moreLabel,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .glassPopupAnchorContent(moreAnchor),
+                            tint = summaryColor,
+                        )
+                    }
                 }
             }
 
-            if (conversation.isActiveRun) {
+            // 将选中指示条放在左内边距留白区，普通与角色会话共用同一套选中反馈语言与左对齐节奏。
+            if (selected) {
                 Box(
                     modifier = Modifier
-                        .padding(start = ConversationPanelMetrics.ActiveDotGap)
-                        .size(ConversationPanelMetrics.ActiveDotSize)
+                        .align(Alignment.CenterStart)
+                        .padding(start = 5.5.dp)
+                        .width(2.5.dp)
+                        .height(16.dp)
                         .clip(CircleShape)
                         .background(accentColor),
                 )
-            } else if (conversation.isPinned) {
-                Icon(
-                    imageVector = MiuixIcons.Glass.Pin,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .padding(start = 6.dp)
-                        .size(16.dp),
-                    tint = summaryColor.copy(alpha = 0.72f),
-                )
             }
-
-            if (selected) {
-                val moreLabel = stringResource(R.string.action_more)
-                Box(
-                    modifier = Modifier
-                        .padding(start = 4.dp)
-                        .glassPopupAnchor(
-                            anchor = moreAnchor,
-                            cornerRadius = 14.dp,
-                        )
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = moreLabel,
-                        ) {
-                            showActionMenu = true
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = MiuixIcons.Glass.More,
-                        contentDescription = moreLabel,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .glassPopupAnchorContent(moreAnchor),
-                        tint = summaryColor,
-                    )
-                }
-            }
-        }
-
-        // 将选中指示条放在左内边距留白区，普通与角色会话共用同一套选中反馈语言与左对齐节奏。
-        if (selected) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = 5.5.dp)
-                    .width(2.5.dp)
-                    .height(16.dp)
-                    .clip(CircleShape)
-                    .background(accentColor),
-            )
         }
 
         val pinText = stringResource(
@@ -662,7 +778,7 @@ private fun ConversationHistoryRow(
             )
         }
         TopLayer {
-            if (selected) {
+            if (selected && !isFlatShell) {
                 GlassTransformPopup(
                     show = showActionMenu,
                     onDismissRequest = { showActionMenu = false },
@@ -692,9 +808,13 @@ private fun ConversationHistoryRow(
 }
 
 @Composable
-private fun EmptyConversations(isSearching: Boolean) {
-    val primaryTextColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val badgeBg = conversationPaneCardColor()
+private fun EmptyConversations(
+    isSearching: Boolean,
+    isFlatShell: Boolean = false,
+) {
+    val flatPalette = rememberFlatChatPalette()
+    val primaryTextColor = if (isFlatShell) flatPalette.textSecondary else MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val badgeBg = if (isFlatShell) flatPalette.surfaceMuted else conversationPaneCardColor()
 
     Column(
         modifier = Modifier

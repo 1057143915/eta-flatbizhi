@@ -7,8 +7,26 @@ import android.content.SharedPreferences
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AccessibilityNew
@@ -52,9 +70,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -78,6 +100,10 @@ import io.github.mangi.eta.ui.state.EnhancementSettingsHistory
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.LanguagePreference
 import io.github.mangi.eta.ui.components.ScaffoldPage
+import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
+import io.github.mangi.eta.ui.components.chat.shell.FlatCircleIconButton
+import io.github.mangi.eta.ui.components.chat.shell.LocalChatShellMode
+import io.github.mangi.eta.ui.components.chat.shell.rememberFlatChatPalette
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.model.AgentModelPickerProjector
 import io.github.mangi.eta.ui.navigation.AppRoute
@@ -96,17 +122,53 @@ import top.yukonga.miuix.kmp.icon.glass.SecurityStatus
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.overScrollVertical
+import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import androidx.compose.runtime.setValue
 
 @Composable
 private fun SettingsGroupCard(content: @Composable () -> Unit) {
-    Card(
-        modifier = Modifier
-            .padding(horizontal = 12.dp)
-            .padding(bottom = 12.dp),
-    ) {
-        content()
+    if (LocalChatShellMode.current == ChatShellMode.FlatMinimal) {
+        FlatSettingsGroupCard(
+            modifier = Modifier.padding(bottom = 6.dp),
+        ) {
+            content()
+        }
+    } else {
+        Card(
+            modifier = Modifier
+                .padding(horizontal = 12.dp)
+                .padding(bottom = 12.dp),
+        ) {
+            content()
+        }
     }
+}
+
+@Composable
+private fun SettingsSectionHeading(title: String) {
+    if (LocalChatShellMode.current == ChatShellMode.FlatMinimal) {
+        FlatSettingsSectionHeader(title = title)
+    } else {
+        SmallTitle(title)
+    }
+}
+
+private data class SettingsRowSpec(
+    val searchTexts: List<String?>,
+    val content: @Composable () -> Unit,
+)
+
+private data class SettingsSectionSpec(
+    val key: String,
+    val title: String,
+    val rows: List<SettingsRowSpec>,
+)
+
+private fun matchesSettingsQuery(query: String, texts: List<String?>): Boolean {
+    val trimmed = query.trim()
+    if (trimmed.isEmpty()) return true
+    return texts.any { !it.isNullOrBlank() && it.contains(trimmed, ignoreCase = true) }
 }
 
 @Composable
@@ -434,374 +496,621 @@ private fun SettingsPageContent(
         }
     }
 
-    ScaffoldPage(
-        title = stringResource(R.string.ui_set_up_7debf9),
-        onBack = onBack,
-        overlay = {
-            val activeUpdate = availableUpdate ?: retainedUpdate
-            GlassDialog(
-                show = availableUpdate != null,
-                backdrop = currentGlassOverlayBackdrop(),
-                title = stringResource(R.string.ui_update_available_title),
-                summary = activeUpdate?.let { update ->
-                    stringResource(R.string.ui_update_available_message, update.version, appVersionName)
+    val isFlatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
+    val flatPalette = rememberFlatChatPalette()
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val flatListState = rememberLazyListState()
+    val flatScope = rememberCoroutineScope()
+
+    val updateOverlay: @Composable () -> Unit = {
+        val activeUpdate = availableUpdate ?: retainedUpdate
+        GlassDialog(
+            show = availableUpdate != null,
+            backdrop = currentGlassOverlayBackdrop(),
+            title = stringResource(R.string.ui_update_available_title),
+            summary = activeUpdate?.let { update ->
+                stringResource(R.string.ui_update_available_message, update.version, appVersionName)
+            },
+            onDismissRequest = { availableUpdate = null },
+            onDismissFinished = { if (availableUpdate == null) retainedUpdate = null },
+        ) {
+            DialogActions(
+                confirmText = stringResource(R.string.ui_update_go_download),
+                confirmEnabled = activeUpdate != null,
+                onCancel = { availableUpdate = null },
+                onConfirm = {
+                    val target = activeUpdate
+                    availableUpdate = null
+                    if (target != null) openUrl(target.url)
                 },
-                onDismissRequest = { availableUpdate = null },
-                onDismissFinished = { if (availableUpdate == null) retainedUpdate = null },
-            ) {
-                DialogActions(
-                    confirmText = stringResource(R.string.ui_update_go_download),
-                    confirmEnabled = activeUpdate != null,
-                    onCancel = { availableUpdate = null },
-                    onConfirm = {
-                        val target = activeUpdate
-                        availableUpdate = null
-                        if (target != null) openUrl(target.url)
-                    },
-                )
-            }
-        },
-    ) {
-        item(key = "section_agent_title") {
-            SmallTitle(stringResource(R.string.settings_llm_providers))
+            )
         }
-        item(key = "section_agent") {
-            SettingsGroupCard {
-                ArrowPreference(
-                    title = stringResource(R.string.ui_model_provider_e8c7f5),
-                    summary = providerSummary,
-                    startAction = { SettingsIcon(Icons.Rounded.Cloud) },
-                    onClick = { onNavigate(AppRoute.ModelProviders) },
-                )
-                SwitchPref(
-                    context = context,
-                    prefs = agentPrefs,
-                    title = stringResource(R.string.ui_deep_thinking_enabled_by_default_c032d6),
-                    key = Prefs.Keys.AGENT_THINKING_ENABLED,
-                    icon = Icons.Rounded.Psychology,
-                    history = enhancementHistory,
-                )
-                if (effortOptions.size > 1) {
-                    GlassDropdownPreference(
-                        title = defaultEffortTitle,
-                        items = effortLabels,
-                        selectedIndex = selectedEffortIndex,
-                        backdrop = currentGlassOverlayBackdrop(),
-                        enabled = defaultEffortEnabled,
-                        onSelectedIndexChange = onDefaultEffortSelect,
-                        startAction = {
-                            SettingsIcon(
-                                icon = Icons.Rounded.Tune,
-                                enabled = defaultEffortEnabled,
-                            )
-                        },
-                    )
-                } else {
-                    BasicComponent(
-                        title = defaultEffortTitle,
-                        summary = defaultEffortUnsupported,
-                        startAction = {
-                            SettingsIcon(
-                                icon = Icons.Rounded.Tune,
-                                enabled = false,
-                            )
-                        },
-                        enabled = false,
-                    )
-                }
-            }
-        }
+    }
 
-        item(key = "section_conversation_memory_title") {
-            SmallTitle(stringResource(R.string.settings_conversation_memory))
-        }
-        item(key = "section_conversation_memory") {
-            SettingsGroupCard {
-                SwitchPref(
-                    context = context,
-                    prefs = agentPrefs,
-                    title = stringResource(R.string.settings_auto_compaction),
-                    key = Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED,
-                    icon = Icons.Rounded.Compress,
-                    history = enhancementHistory,
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.conversation_title_settings_title),
-                    startAction = { SettingsIcon(Icons.Rounded.AutoAwesome) },
-                    onClick = { onNavigate(AppRoute.ConversationTitleSettings) },
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.ui_memory_b55ff5),
-                    startAction = { SettingsIcon(Icons.AutoMirrored.Rounded.MenuBook) },
-                    onClick = { onNavigate(AppRoute.Memory) },
-                )
-            }
-        }
+    val modelProviderTitle = stringResource(R.string.ui_model_provider_e8c7f5)
+    val thinkingTitle = stringResource(R.string.ui_deep_thinking_enabled_by_default_c032d6)
+    val autoCompactionTitle = stringResource(R.string.settings_auto_compaction)
+    val conversationTitleSettingsTitle = stringResource(R.string.conversation_title_settings_title)
+    val memoryTitle = stringResource(R.string.ui_memory_b55ff5)
+    val skillsTitle = stringResource(R.string.route_skills)
+    val mcpTitle = stringResource(R.string.route_mcp_servers)
+    val subagentsTitle = stringResource(R.string.ui_misc_route_subagents)
+    val charactersTitle = stringResource(R.string.conversation_dock_characters)
+    val scheduledTasksTitle = stringResource(R.string.route_scheduled_tasks)
+    val toolsListTitle = stringResource(R.string.settings_tools_list)
+    val webToolsTitle = stringResource(R.string.web_tools_settings_title)
+    val imageGenTitle = stringResource(R.string.image_gen_settings_title)
+    val virtualDisplayTitle = stringResource(R.string.settings_virtual_display_title)
+    val linuxEnvTitle = stringResource(R.string.ui_linux_tool_environment_314d22)
+    val appearanceTitle = stringResource(R.string.appearance_title)
+    val speechTitle = stringResource(R.string.speech_settings_title)
+    val languageTitle = stringResource(R.string.settings_language)
+    val keepScreenOnTitle = stringResource(R.string.settings_keep_screen_on)
+    val dataBackupTitle = stringResource(R.string.data_backup_title)
+    val etaSystemAssistantTitle = stringResource(R.string.ui_eta_system_assistant_003e9b)
+    val assistantOverlayTitle = stringResource(R.string.assistant_overlay_settings_title)
+    val powerButtonTitle = stringResource(R.string.ui_long_press_the_power_button_1958d0)
+    val autoSetAssistantTitle = stringResource(R.string.ui_automatically_set_default_assistant_f86963)
+    val gestureBarCircleTitle = stringResource(R.string.ui_long_press_on_the_gesture_bar_triggers_a_circle_to_s_b80117)
+    val doubleFingerCircleTitle = stringResource(R.string.ui_long_press_with_two_fingers_to_trigger_a_circle_sear_ab597a)
+    val permissionHealthTitle = stringResource(R.string.ui_permission_health_3048bb)
+    val accessibilityToolsTitle = stringResource(R.string.ui_accessibility_enhancement_tools_8fd257)
+    val enforceAccessibilityTitle = stringResource(R.string.ui_enforce_accessibility_55e838)
+    val capabilityEnhancementsTitle = stringResource(R.string.capability_enhancements)
+    val aboutVersionTitle = stringResource(R.string.ui_about_version_title)
+    val aboutUpdateTitle = stringResource(R.string.ui_about_update_title)
+    val aboutUpdateChecking = stringResource(R.string.ui_about_update_checking)
+    val aboutFeedbackTitle = stringResource(R.string.ui_about_feedback_title)
+    val aboutGithubTitle = stringResource(R.string.ui_about_github_star_title)
+    val aboutGithubHint = stringResource(R.string.ui_about_github_star_hint)
 
-        item(key = "section_extensions_title") {
-            SmallTitle(stringResource(R.string.settings_extensions))
-        }
-        item(key = "section_extensions") {
-            SettingsGroupCard {
-                ArrowPreference(
-                    title = stringResource(R.string.route_skills),
-                    startAction = { SettingsIcon(Icons.Rounded.ImportContacts) },
-                    onClick = { onNavigate(AppRoute.Skills) },
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.route_mcp_servers),
-                    startAction = { SettingsIcon(Icons.Rounded.AccountTree) },
-                    onClick = { onNavigate(AppRoute.McpServers) },
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.ui_misc_route_subagents),
-                    startAction = { SettingsIcon(Icons.Rounded.JoinLeft) },
-                    onClick = { onNavigate(AppRoute.Subagents) },
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.conversation_dock_characters),
-                    startAction = { SettingsIcon(Icons.Rounded.SportsBar) },
-                    onClick = { onNavigate(AppRoute.Characters) },
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.route_scheduled_tasks),
-                    startAction = { SettingsIcon(Icons.Rounded.Schedule) },
-                    onClick = { onNavigate(AppRoute.ScheduledTasks) },
-                )
-            }
-        }
-
-        item(key = "section_tools_title") {
-            SmallTitle(stringResource(R.string.ui_tool_a72ef1))
-        }
-        item(key = "section_tools") {
-            SettingsGroupCard {
-                ArrowPreference(
-                    title = stringResource(R.string.settings_tools_list),
-                    startAction = { SettingsIcon(Icons.Rounded.Dashboard) },
-                    onClick = { onNavigate(AppRoute.Tools) },
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.web_tools_settings_title),
-                    startAction = { SettingsIcon(Icons.Rounded.TravelExplore) },
-                    onClick = { onNavigate(AppRoute.WebToolsSettings) },
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.image_gen_settings_title),
-                    startAction = { SettingsIcon(Icons.Rounded.Image) },
-                    onClick = { onNavigate(AppRoute.ImageGenSettings) },
-                )
-                SwitchPref(
-                    context = context,
-                    prefs = agentPrefs,
-                    title = stringResource(R.string.settings_virtual_display_title),
-                    key = Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED,
-                    icon = Icons.Rounded.PictureInPictureAlt,
-                    history = enhancementHistory,
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.ui_linux_tool_environment_314d22),
-                    startAction = { SettingsIcon(Icons.Rounded.Inventory2) },
-                    onClick = { onNavigate(AppRoute.LinuxEnvironment) },
-                )
-            }
-        }
-
-        item(key = "section_general_title") {
-            SmallTitle(stringResource(R.string.settings_general))
-        }
-        item(key = "section_general") {
-            SettingsGroupCard {
-                ArrowPreference(
-                    title = stringResource(R.string.appearance_title),
-                    startAction = { SettingsIcon(Icons.Rounded.Palette) },
-                    onClick = { onNavigate(AppRoute.AppearanceSettings) },
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.speech_settings_title),
-                    startAction = { SettingsIcon(Icons.Rounded.Mic) },
-                    onClick = { onNavigate(AppRoute.SpeechSettings) },
-                )
-                LanguagePreference(
-                    startAction = { SettingsIcon(Icons.Rounded.Language) },
-                )
-                SwitchPref(
-                    context = context,
-                    prefs = agentPrefs,
-                    title = stringResource(R.string.settings_keep_screen_on),
-                    key = Prefs.Keys.AGENT_KEEP_SCREEN_ON_ENABLED,
-                    icon = Icons.Rounded.BrightnessHigh,
-                    history = enhancementHistory,
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.data_backup_title),
-                    startAction = { SettingsIcon(Icons.Rounded.Description) },
-                    onClick = { onNavigate(AppRoute.DataBackup) },
-                )
-            }
-        }
-
-        item(key = "section_assistant_takeover_title") {
-            SmallTitle(stringResource(R.string.ui_system_assistant_takes_over_f46043))
-        }
-        item(key = "section_assistant_takeover") {
-            SettingsGroupCard {
-                ArrowPreference(
-                    title = stringResource(R.string.ui_eta_system_assistant_003e9b),
-                    startAction = { SettingsIcon(Icons.Rounded.SupportAgent) },
-                    onClick = openAssistantSettings,
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.assistant_overlay_settings_title),
-                    startAction = { SettingsIcon(Icons.Rounded.ChatBubble) },
-                    onClick = { onNavigate(AppRoute.AssistantOverlaySettings) },
-                )
-                if (prefs != null || hasConnectedFramework) {
-                    GlassDropdownPreference(
-                        title = stringResource(R.string.ui_long_press_the_power_button_1958d0),
-                        items = powerAssistantItems,
-                        selectedIndex = powerAssistantTargets.indexOf(powerAssistantTarget),
-                        backdrop = currentGlassOverlayBackdrop(),
-                        onSelectedIndexChange = onPowerTargetSelect,
-                        startAction = {
-                            SettingsIcon(
-                                icon = Icons.Rounded.PowerSettingsNew,
-                                enabled = prefs != null,
-                            )
-                        },
-                        enabled = prefs != null,
-                    )
-                    SwitchPref(
-                        context = context,
-                        prefs = prefs,
-                        title = stringResource(R.string.ui_automatically_set_default_assistant_f86963),
-                        key = Prefs.Keys.ASSISTANT_AUTO_CONFIG,
-                        icon = Icons.Rounded.Settings,
-                    )
-                }
-            }
-        }
-
-        if (prefs != null || hasConnectedFramework) {
-            item(key = "section_circle_to_search_title") {
-                SmallTitle(stringResource(R.string.ui_search_in_one_turn_179584))
-            }
-            item(key = "section_circle_to_search") {
-                SettingsGroupCard {
-                    SwitchPref(
-                        context = context,
-                        prefs = prefs,
-                        title = stringResource(R.string.ui_long_press_on_the_gesture_bar_triggers_a_circle_to_s_b80117),
-                        key = Prefs.Keys.GESTURE_BAR_CIRCLE_TO_SEARCH,
-                        icon = Icons.Rounded.SwipeUp,
-                    )
-                    SwitchPref(
-                        context = context,
-                        prefs = prefs,
-                        title = stringResource(R.string.ui_long_press_with_two_fingers_to_trigger_a_circle_sear_ab597a),
-                        key = Prefs.Keys.DOUBLE_FINGER_CIRCLE_TO_SEARCH,
-                        icon = Icons.Rounded.TouchApp,
-                    )
-                }
-            }
-        }
-
-        item(key = "section_permissions_title") {
-            SmallTitle(stringResource(R.string.settings_permissions_enhancements))
-        }
-        item(key = "section_permissions") {
-            SettingsGroupCard {
-                ArrowPreference(
-                    title = stringResource(R.string.ui_permission_health_3048bb),
-                    startAction = { SettingsIcon(MiuixIcons.Glass.SecurityStatus) },
-                    onClick = { onNavigate(AppRoute.Permissions) },
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.ui_accessibility_enhancement_tools_8fd257),
-                    startAction = { SettingsIcon(Icons.Rounded.AccessibilityNew) },
-                    endActions = {
-                        val enabled = accessibilityGranted || AgentAccessibilityService.isAvailable()
-                        Text(
-                            text = stringResource(
-                                if (enabled) R.string.status_enabled else R.string.status_disabled,
-                            ),
-                            fontSize = MiuixTheme.textStyles.body2.fontSize,
-                            color = if (enabled) {
-                                MiuixTheme.colorScheme.onSurfaceVariantActions
-                            } else {
-                                MiuixTheme.colorScheme.primary
-                            },
+    val allSections = buildList {
+        add(
+            SettingsSectionSpec(
+                key = "section_agent",
+                title = stringResource(R.string.settings_llm_providers),
+                rows = listOf(
+                    SettingsRowSpec(listOf(modelProviderTitle, providerSummary)) {
+                        ArrowPreference(
+                            title = modelProviderTitle,
+                            summary = providerSummary,
+                            startAction = { SettingsIcon(Icons.Rounded.Cloud) },
+                            onClick = { onNavigate(AppRoute.ModelProviders) },
                         )
                     },
-                    onClick = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+                    SettingsRowSpec(listOf(thinkingTitle)) {
+                        SwitchPref(
+                            context = context,
+                            prefs = agentPrefs,
+                            title = thinkingTitle,
+                            key = Prefs.Keys.AGENT_THINKING_ENABLED,
+                            icon = Icons.Rounded.Psychology,
+                            history = enhancementHistory,
+                        )
+                    },
+                    SettingsRowSpec(listOf(defaultEffortTitle, defaultEffortUnsupported)) {
+                        if (effortOptions.size > 1) {
+                            GlassDropdownPreference(
+                                title = defaultEffortTitle,
+                                items = effortLabels,
+                                selectedIndex = selectedEffortIndex,
+                                backdrop = currentGlassOverlayBackdrop(),
+                                enabled = defaultEffortEnabled,
+                                onSelectedIndexChange = onDefaultEffortSelect,
+                                startAction = {
+                                    SettingsIcon(
+                                        icon = Icons.Rounded.Tune,
+                                        enabled = defaultEffortEnabled,
+                                    )
+                                },
+                            )
+                        } else {
+                            BasicComponent(
+                                title = defaultEffortTitle,
+                                summary = defaultEffortUnsupported,
+                                startAction = {
+                                    SettingsIcon(
+                                        icon = Icons.Rounded.Tune,
+                                        enabled = false,
+                                    )
+                                },
+                                enabled = false,
+                            )
+                        }
+                    },
+                ),
+            ),
+        )
+        add(
+            SettingsSectionSpec(
+                key = "section_conversation_memory",
+                title = stringResource(R.string.settings_conversation_memory),
+                rows = listOf(
+                    SettingsRowSpec(listOf(autoCompactionTitle)) {
+                        SwitchPref(
+                            context = context,
+                            prefs = agentPrefs,
+                            title = autoCompactionTitle,
+                            key = Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED,
+                            icon = Icons.Rounded.Compress,
+                            history = enhancementHistory,
+                        )
+                    },
+                    SettingsRowSpec(listOf(conversationTitleSettingsTitle)) {
+                        ArrowPreference(
+                            title = conversationTitleSettingsTitle,
+                            startAction = { SettingsIcon(Icons.Rounded.AutoAwesome) },
+                            onClick = { onNavigate(AppRoute.ConversationTitleSettings) },
+                        )
+                    },
+                    SettingsRowSpec(listOf(memoryTitle)) {
+                        ArrowPreference(
+                            title = memoryTitle,
+                            startAction = { SettingsIcon(Icons.AutoMirrored.Rounded.MenuBook) },
+                            onClick = { onNavigate(AppRoute.Memory) },
+                        )
+                    },
+                ),
+            ),
+        )
+        add(
+            SettingsSectionSpec(
+                key = "section_extensions",
+                title = stringResource(R.string.settings_extensions),
+                rows = listOf(
+                    SettingsRowSpec(listOf(skillsTitle)) {
+                        ArrowPreference(
+                            title = skillsTitle,
+                            startAction = { SettingsIcon(Icons.Rounded.ImportContacts) },
+                            onClick = { onNavigate(AppRoute.Skills) },
+                        )
+                    },
+                    SettingsRowSpec(listOf(mcpTitle)) {
+                        ArrowPreference(
+                            title = mcpTitle,
+                            startAction = { SettingsIcon(Icons.Rounded.AccountTree) },
+                            onClick = { onNavigate(AppRoute.McpServers) },
+                        )
+                    },
+                    SettingsRowSpec(listOf(subagentsTitle)) {
+                        ArrowPreference(
+                            title = subagentsTitle,
+                            startAction = { SettingsIcon(Icons.Rounded.JoinLeft) },
+                            onClick = { onNavigate(AppRoute.Subagents) },
+                        )
+                    },
+                    SettingsRowSpec(listOf(charactersTitle)) {
+                        ArrowPreference(
+                            title = charactersTitle,
+                            startAction = { SettingsIcon(Icons.Rounded.SportsBar) },
+                            onClick = { onNavigate(AppRoute.Characters) },
+                        )
+                    },
+                    SettingsRowSpec(listOf(scheduledTasksTitle)) {
+                        ArrowPreference(
+                            title = scheduledTasksTitle,
+                            startAction = { SettingsIcon(Icons.Rounded.Schedule) },
+                            onClick = { onNavigate(AppRoute.ScheduledTasks) },
+                        )
+                    },
+                ),
+            ),
+        )
+        add(
+            SettingsSectionSpec(
+                key = "section_tools",
+                title = stringResource(R.string.ui_tool_a72ef1),
+                rows = listOf(
+                    SettingsRowSpec(listOf(toolsListTitle)) {
+                        ArrowPreference(
+                            title = toolsListTitle,
+                            startAction = { SettingsIcon(Icons.Rounded.Dashboard) },
+                            onClick = { onNavigate(AppRoute.Tools) },
+                        )
+                    },
+                    SettingsRowSpec(listOf(webToolsTitle)) {
+                        ArrowPreference(
+                            title = webToolsTitle,
+                            startAction = { SettingsIcon(Icons.Rounded.TravelExplore) },
+                            onClick = { onNavigate(AppRoute.WebToolsSettings) },
+                        )
+                    },
+                    SettingsRowSpec(listOf(imageGenTitle)) {
+                        ArrowPreference(
+                            title = imageGenTitle,
+                            startAction = { SettingsIcon(Icons.Rounded.Image) },
+                            onClick = { onNavigate(AppRoute.ImageGenSettings) },
+                        )
+                    },
+                    SettingsRowSpec(listOf(virtualDisplayTitle)) {
+                        SwitchPref(
+                            context = context,
+                            prefs = agentPrefs,
+                            title = virtualDisplayTitle,
+                            key = Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED,
+                            icon = Icons.Rounded.PictureInPictureAlt,
+                            history = enhancementHistory,
+                        )
+                    },
+                    SettingsRowSpec(listOf(linuxEnvTitle)) {
+                        ArrowPreference(
+                            title = linuxEnvTitle,
+                            startAction = { SettingsIcon(Icons.Rounded.Inventory2) },
+                            onClick = { onNavigate(AppRoute.LinuxEnvironment) },
+                        )
+                    },
+                ),
+            ),
+        )
+        add(
+            SettingsSectionSpec(
+                key = "section_general",
+                title = stringResource(R.string.settings_general),
+                rows = listOf(
+                    SettingsRowSpec(listOf(appearanceTitle)) {
+                        ArrowPreference(
+                            title = appearanceTitle,
+                            startAction = { SettingsIcon(Icons.Rounded.Palette) },
+                            onClick = { onNavigate(AppRoute.AppearanceSettings) },
+                        )
+                    },
+                    SettingsRowSpec(listOf(speechTitle)) {
+                        ArrowPreference(
+                            title = speechTitle,
+                            startAction = { SettingsIcon(Icons.Rounded.Mic) },
+                            onClick = { onNavigate(AppRoute.SpeechSettings) },
+                        )
+                    },
+                    SettingsRowSpec(listOf(languageTitle)) {
+                        LanguagePreference(
+                            startAction = { SettingsIcon(Icons.Rounded.Language) },
+                        )
+                    },
+                    SettingsRowSpec(listOf(keepScreenOnTitle)) {
+                        SwitchPref(
+                            context = context,
+                            prefs = agentPrefs,
+                            title = keepScreenOnTitle,
+                            key = Prefs.Keys.AGENT_KEEP_SCREEN_ON_ENABLED,
+                            icon = Icons.Rounded.BrightnessHigh,
+                            history = enhancementHistory,
+                        )
+                    },
+                    SettingsRowSpec(listOf(dataBackupTitle)) {
+                        ArrowPreference(
+                            title = dataBackupTitle,
+                            startAction = { SettingsIcon(Icons.Rounded.Description) },
+                            onClick = { onNavigate(AppRoute.DataBackup) },
+                        )
+                    },
+                ),
+            ),
+        )
+        add(
+            SettingsSectionSpec(
+                key = "section_assistant_takeover",
+                title = stringResource(R.string.ui_system_assistant_takes_over_f46043),
+                rows = buildList {
+                    add(
+                        SettingsRowSpec(listOf(etaSystemAssistantTitle)) {
+                            ArrowPreference(
+                                title = etaSystemAssistantTitle,
+                                startAction = { SettingsIcon(Icons.Rounded.SupportAgent) },
+                                onClick = openAssistantSettings,
+                            )
+                        },
+                    )
+                    add(
+                        SettingsRowSpec(listOf(assistantOverlayTitle)) {
+                            ArrowPreference(
+                                title = assistantOverlayTitle,
+                                startAction = { SettingsIcon(Icons.Rounded.ChatBubble) },
+                                onClick = { onNavigate(AppRoute.AssistantOverlaySettings) },
+                            )
+                        },
+                    )
+                    if (prefs != null || hasConnectedFramework) {
+                        add(
+                            SettingsRowSpec(listOf(powerButtonTitle)) {
+                                GlassDropdownPreference(
+                                    title = powerButtonTitle,
+                                    items = powerAssistantItems,
+                                    selectedIndex = powerAssistantTargets.indexOf(powerAssistantTarget),
+                                    backdrop = currentGlassOverlayBackdrop(),
+                                    onSelectedIndexChange = onPowerTargetSelect,
+                                    startAction = {
+                                        SettingsIcon(
+                                            icon = Icons.Rounded.PowerSettingsNew,
+                                            enabled = prefs != null,
+                                        )
+                                    },
+                                    enabled = prefs != null,
+                                )
+                            },
+                        )
+                        add(
+                            SettingsRowSpec(listOf(autoSetAssistantTitle)) {
+                                SwitchPref(
+                                    context = context,
+                                    prefs = prefs,
+                                    title = autoSetAssistantTitle,
+                                    key = Prefs.Keys.ASSISTANT_AUTO_CONFIG,
+                                    icon = Icons.Rounded.Settings,
+                                )
+                            },
+                        )
+                    }
+                },
+            ),
+        )
+        if (prefs != null || hasConnectedFramework) {
+            add(
+                SettingsSectionSpec(
+                    key = "section_circle_to_search",
+                    title = stringResource(R.string.ui_search_in_one_turn_179584),
+                    rows = listOf(
+                        SettingsRowSpec(listOf(gestureBarCircleTitle)) {
+                            SwitchPref(
+                                context = context,
+                                prefs = prefs,
+                                title = gestureBarCircleTitle,
+                                key = Prefs.Keys.GESTURE_BAR_CIRCLE_TO_SEARCH,
+                                icon = Icons.Rounded.SwipeUp,
+                            )
+                        },
+                        SettingsRowSpec(listOf(doubleFingerCircleTitle)) {
+                            SwitchPref(
+                                context = context,
+                                prefs = prefs,
+                                title = doubleFingerCircleTitle,
+                                key = Prefs.Keys.DOUBLE_FINGER_CIRCLE_TO_SEARCH,
+                                icon = Icons.Rounded.TouchApp,
+                            )
+                        },
+                    ),
+                ),
+            )
+        }
+        add(
+            SettingsSectionSpec(
+                key = "section_permissions",
+                title = stringResource(R.string.settings_permissions_enhancements),
+                rows = buildList {
+                    add(
+                        SettingsRowSpec(listOf(permissionHealthTitle)) {
+                            ArrowPreference(
+                                title = permissionHealthTitle,
+                                startAction = { SettingsIcon(MiuixIcons.Glass.SecurityStatus) },
+                                onClick = { onNavigate(AppRoute.Permissions) },
+                            )
+                        },
+                    )
+                    add(
+                        SettingsRowSpec(listOf(accessibilityToolsTitle)) {
+                            ArrowPreference(
+                                title = accessibilityToolsTitle,
+                                startAction = { SettingsIcon(Icons.Rounded.AccessibilityNew) },
+                                endActions = {
+                                    val enabled = accessibilityGranted || AgentAccessibilityService.isAvailable()
+                                    Text(
+                                        text = stringResource(
+                                            if (enabled) R.string.status_enabled else R.string.status_disabled,
+                                        ),
+                                        fontSize = MiuixTheme.textStyles.body2.fontSize,
+                                        color = if (enabled) {
+                                            MiuixTheme.colorScheme.onSurfaceVariantActions
+                                        } else {
+                                            MiuixTheme.colorScheme.primary
+                                        },
+                                    )
+                                },
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+                                        )
+                                    }
+                                },
+                            )
+                        },
+                    )
+                    if (prefs != null || hasConnectedFramework) {
+                        add(
+                            SettingsRowSpec(listOf(enforceAccessibilityTitle)) {
+                                SwitchPreference(
+                                    title = enforceAccessibilityTitle,
+                                    checked = accessibilityProtectionEnabled,
+                                    onCheckedChange = onAccessibilityProtectionToggle,
+                                    startAction = {
+                                        SettingsIcon(
+                                            icon = Icons.Rounded.Lock,
+                                            enabled = prefs != null && !accessibilityProtectionPending,
+                                        )
+                                    },
+                                    enabled = prefs != null && !accessibilityProtectionPending,
+                                )
+                            },
+                        )
+                    }
+                    add(
+                        SettingsRowSpec(listOf(capabilityEnhancementsTitle)) {
+                            ArrowPreference(
+                                title = capabilityEnhancementsTitle,
+                                startAction = { SettingsIcon(Icons.Rounded.Security) },
+                                onClick = { onNavigate(AppRoute.SystemEnhance) },
+                            )
+                        },
+                    )
+                },
+            ),
+        )
+        add(
+            SettingsSectionSpec(
+                key = "section_about",
+                title = stringResource(R.string.ui_about_bed172),
+                rows = listOf(
+                    SettingsRowSpec(listOf(aboutVersionTitle, appVersionSummary)) {
+                        BasicComponent(
+                            title = aboutVersionTitle,
+                            summary = appVersionSummary,
+                            startAction = { SettingsIcon(Icons.Rounded.Info) },
+                        )
+                    },
+                    SettingsRowSpec(listOf(aboutUpdateTitle, aboutUpdateChecking)) {
+                        ArrowPreference(
+                            title = aboutUpdateTitle,
+                            summary = if (checkingUpdate) aboutUpdateChecking else null,
+                            startAction = {
+                                SettingsIcon(
+                                    icon = Icons.Rounded.SystemUpdate,
+                                    enabled = !checkingUpdate,
+                                )
+                            },
+                            enabled = !checkingUpdate,
+                            onClick = checkForUpdate,
+                        )
+                    },
+                    SettingsRowSpec(listOf(aboutFeedbackTitle, "GitHub")) {
+                        ArrowPreference(
+                            title = aboutFeedbackTitle,
+                            startAction = { SettingsIcon(Icons.Rounded.BugReport) },
+                            onClick = { openUrl("https://github.com/Mangi-11/Eta/issues") },
+                        )
+                    },
+                    SettingsRowSpec(listOf(aboutGithubTitle, aboutGithubHint)) {
+                        ArrowPreference(
+                            title = aboutGithubTitle,
+                            summary = aboutGithubHint,
+                            startAction = { SettingsIcon(Icons.Rounded.Code) },
+                            onClick = { openUrl("https://github.com/Mangi-11/Eta") },
+                        )
+                    },
+                ),
+            ),
+        )
+    }
+
+    val activeQuery = if (isFlatShell) searchQuery.trim() else ""
+    val visibleSections = if (activeQuery.isEmpty()) {
+        allSections
+    } else {
+        allSections.mapNotNull { section ->
+            if (matchesSettingsQuery(activeQuery, listOf(section.title))) {
+                section
+            } else {
+                val matchedRows = section.rows.filter { row ->
+                    matchesSettingsQuery(activeQuery, row.searchTexts)
+                }
+                if (matchedRows.isEmpty()) null else section.copy(rows = matchedRows)
+            }
+        }
+    }
+
+    val renderVisibleSections: LazyListScope.() -> Unit = {
+        if (isFlatShell && visibleSections.isEmpty()) {
+            item(key = "settings_search_empty") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 64.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.flat_settings_search_empty),
+                        style = MiuixTheme.textStyles.body2,
+                        color = flatPalette.textSecondary,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        } else {
+            visibleSections.forEach { section ->
+                item(key = "${section.key}_title") {
+                    SettingsSectionHeading(section.title)
+                }
+                item(key = section.key) {
+                    SettingsGroupCard {
+                        section.rows.forEach { row ->
+                            row.content()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (isFlatShell) {
+        val canvasColor = if (flatPalette.isDark) Color(0xFF0E0F12) else Color(0xFFF6F7F9)
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(canvasColor),
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                FlatSettingsTopBar(
+                    title = stringResource(R.string.ui_set_up_7debf9),
+                    onBack = onBack,
+                    trailingButton = {
+                        FlatCircleIconButton(
+                            onClick = {
+                                searchQuery = ""
+                                flatScope.launch {
+                                    val count = flatListState.layoutInfo.totalItemsCount
+                                    if (count > 0) {
+                                        flatListState.animateScrollToItem(count - 1)
+                                    }
+                                }
+                            },
+                            size = 38.dp,
+                            contentDescription = stringResource(R.string.flat_settings_about_menu),
+                            palette = flatPalette,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = flatPalette.textPrimary,
                             )
                         }
                     },
                 )
-                if (prefs != null || hasConnectedFramework) {
-                    SwitchPreference(
-                        title = stringResource(R.string.ui_enforce_accessibility_55e838),
-                        checked = accessibilityProtectionEnabled,
-                        onCheckedChange = onAccessibilityProtectionToggle,
-                        startAction = {
-                            SettingsIcon(
-                                icon = Icons.Rounded.Lock,
-                                enabled = prefs != null && !accessibilityProtectionPending,
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                ) {
+                    LazyColumn(
+                        state = flatListState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
                             )
-                        },
-                        enabled = prefs != null && !accessibilityProtectionPending,
+                            .scrollEndHaptic()
+                            .overScrollVertical(),
+                        contentPadding = PaddingValues(top = 6.dp, bottom = navBottom + 92.dp),
+                        overscrollEffect = null,
+                        content = renderVisibleSections,
+                    )
+                    FlatSettingsFloatingSearchBar(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBars)),
                     )
                 }
-                ArrowPreference(
-                    title = stringResource(R.string.capability_enhancements),
-                    startAction = { SettingsIcon(Icons.Rounded.Security) },
-                    onClick = { onNavigate(AppRoute.SystemEnhance) },
-                )
             }
+            updateOverlay()
         }
-
-        item(key = "section_about_title") {
-            SmallTitle(stringResource(R.string.ui_about_bed172))
-        }
-        item(key = "section_about") {
-            SettingsGroupCard {
-                BasicComponent(
-                    title = stringResource(R.string.ui_about_version_title),
-                    summary = appVersionSummary,
-                    startAction = { SettingsIcon(Icons.Rounded.Info) },
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.ui_about_update_title),
-                    summary = if (checkingUpdate) {
-                        stringResource(R.string.ui_about_update_checking)
-                    } else {
-                        null
-                    },
-                    startAction = {
-                        SettingsIcon(
-                            icon = Icons.Rounded.SystemUpdate,
-                            enabled = !checkingUpdate,
-                        )
-                    },
-                    enabled = !checkingUpdate,
-                    onClick = checkForUpdate,
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.ui_about_feedback_title),
-                    startAction = { SettingsIcon(Icons.Rounded.BugReport) },
-                    onClick = { openUrl("https://github.com/Mangi-11/Eta/issues") },
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.ui_about_github_star_title),
-                    summary = stringResource(R.string.ui_about_github_star_hint),
-                    startAction = { SettingsIcon(Icons.Rounded.Code) },
-                    onClick = { openUrl("https://github.com/Mangi-11/Eta") },
-                )
-            }
-        }
+    } else {
+        ScaffoldPage(
+            title = stringResource(R.string.ui_set_up_7debf9),
+            onBack = onBack,
+            overlay = updateOverlay,
+            content = renderVisibleSections,
+        )
     }
 }
 

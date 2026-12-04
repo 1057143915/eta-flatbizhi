@@ -66,6 +66,10 @@ import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.model.AgentFileReference
 import io.github.mangi.eta.agent.model.AgentFileReferenceKind
+import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
+import io.github.mangi.eta.ui.components.chat.shell.FlatAttachmentMenuItem
+import io.github.mangi.eta.ui.components.chat.shell.FlatAttachmentPopup
+import io.github.mangi.eta.ui.components.chat.shell.LocalChatShellMode
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -244,21 +248,36 @@ internal fun AgentAttachmentPickerButton(
         }
     }
 
+    val isFlatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
     val popupLayout = rememberInputBarPopupLayout(
         inputContainerTopPx = inputContainerTopPx,
         anchorTopPx = buttonTopPx,
         anchorBottomPx = buttonBottomPx,
         measuredHeightPx = measuredPopupHeightPx,
     )
+    val optionIcons = remember {
+        listOf(
+            MiuixIcons.Glass.ImageOutline,
+            MiuixIcons.Glass.File,
+            MiuixIcons.Glass.FolderOutline,
+            MiuixIcons.Glass.Edit,
+        )
+    }
     Box(modifier = modifier) {
         IconButton(
             onClick = { showPopup = true },
             minWidth = 34.dp,
             minHeight = 34.dp,
             modifier = Modifier
-                .glassPopupAnchor(
-                    anchor = popupAnchor,
-                    cornerRadius = 17.dp,
+                .then(
+                    if (isFlatShell) {
+                        Modifier
+                    } else {
+                        Modifier.glassPopupAnchor(
+                            anchor = popupAnchor,
+                            cornerRadius = 17.dp,
+                        )
+                    },
                 )
                 .onGloballyPositioned {
                     val bounds = it.boundsInWindow()
@@ -269,48 +288,61 @@ internal fun AgentAttachmentPickerButton(
             Icon(
                 imageVector = MiuixIcons.Glass.Add,
                 contentDescription = stringResource(R.string.ui_add_attachment_dba9e8),
-                modifier = Modifier
-                    .size(23.dp)
-                    .glassPopupAnchorContent(popupAnchor),
+                modifier = if (isFlatShell) {
+                    Modifier.size(23.dp)
+                } else {
+                    Modifier
+                        .size(23.dp)
+                        .glassPopupAnchorContent(popupAnchor)
+                },
                 tint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.72f),
             )
         }
-        val overlayBackdrop = currentGlassOverlayBackdrop() ?: glassBackdrop
-        val optionIcons = remember {
-            listOf(
-                MiuixIcons.Glass.ImageOutline,
-                MiuixIcons.Glass.File,
-                MiuixIcons.Glass.FolderOutline,
-                MiuixIcons.Glass.Edit,
-            )
-        }
-        TopLayer {
-            GlassTransformPopup(
-                show = showPopup,
-                onDismissRequest = { showPopup = false },
-                anchor = popupAnchor,
-                backdrop = overlayBackdrop,
-                gap = popupLayout.gap,
-                sizing = GlassPopupSizing(maxHeight = popupLayout.maxHeight),
-                onMeasured = { measuredPopupHeightPx = it.height },
-                anchorContent = {
-                    Icon(
-                        imageVector = MiuixIcons.Glass.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(23.dp),
-                        tint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                    )
-                },
-            ) {
-                options.forEachIndexed { index, option ->
-                    GlassPopupItem(
-                        text = option,
+        if (isFlatShell) {
+            val menuItems = remember(options, optionIcons) {
+                options.mapIndexed { index, label ->
+                    FlatAttachmentMenuItem(
                         icon = optionIcons[index],
-                        onClick = {
-                            showPopup = false
-                            onSelectOption(index)
-                        },
+                        label = label,
+                        onClick = { onSelectOption(index) },
                     )
+                }
+            }
+            FlatAttachmentPopup(
+                visible = showPopup,
+                items = menuItems,
+                onDismiss = { showPopup = false },
+            )
+        } else {
+            val overlayBackdrop = currentGlassOverlayBackdrop() ?: glassBackdrop
+            TopLayer {
+                GlassTransformPopup(
+                    show = showPopup,
+                    onDismissRequest = { showPopup = false },
+                    anchor = popupAnchor,
+                    backdrop = overlayBackdrop,
+                    gap = popupLayout.gap,
+                    sizing = GlassPopupSizing(maxHeight = popupLayout.maxHeight),
+                    onMeasured = { measuredPopupHeightPx = it.height },
+                    anchorContent = {
+                        Icon(
+                            imageVector = MiuixIcons.Glass.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(23.dp),
+                            tint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                        )
+                    },
+                ) {
+                    options.forEachIndexed { index, option ->
+                        GlassPopupItem(
+                            text = option,
+                            icon = optionIcons[index],
+                            onClick = {
+                                showPopup = false
+                                onSelectOption(index)
+                            },
+                        )
+                    }
                 }
             }
         }

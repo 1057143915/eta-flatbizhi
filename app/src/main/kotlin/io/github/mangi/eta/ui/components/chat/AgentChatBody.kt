@@ -40,6 +40,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.DocumentScanner
@@ -92,6 +93,8 @@ import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
 import io.github.mangi.eta.ui.components.chat.shell.FlatScrollToBottomButton
 import io.github.mangi.eta.ui.components.chat.shell.LocalChatShellMode
 import io.github.mangi.eta.ui.components.chat.shell.rememberFlatChatPalette
+import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardBorder
+import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardSurface
 import io.github.mangi.eta.ui.markdown.rich.DocumentRevisionStore
 import io.github.mangi.eta.ui.markdown.rich.InteractiveFormStateStore
 import io.github.mangi.eta.ui.markdown.rich.LocalRichMarkdownHost
@@ -1332,6 +1335,17 @@ private fun EmptyChatState(
         ),
     )
 
+    val flatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
+    if (flatShell && character == null) {
+        FlatEmptyChatState(
+            showSuggestions = showSuggestions,
+            suggestions = suggestions,
+            onSuggestionClick = onSuggestionClick,
+            modifier = modifier,
+        )
+        return
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -1472,6 +1486,102 @@ private fun SuggestionCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+@Composable
+private fun FlatEmptyChatState(
+    showSuggestions: Boolean,
+    suggestions: List<SuggestionItem>,
+    onSuggestionClick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = rememberFlatChatPalette()
+    val chatBg = LocalAppearanceSettings.current.chatBackground
+    val cardSurface = resolveChatMessageCardSurface(chatBg, palette.isDark)
+    val cardBorder = resolveChatMessageCardBorder(chatBg, palette.isDark)
+    val panelShape = RoundedCornerShape(20.dp)
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.Bottom,
+        horizontalAlignment = Alignment.Start,
+    ) {
+        val innerModifier = if (cardSurface != null) {
+            Modifier
+                .fillMaxWidth()
+                .clip(panelShape)
+                .background(cardSurface, panelShape)
+                .border(0.5.dp, cardBorder, panelShape)
+                .padding(horizontal = 18.dp, vertical = 16.dp)
+        } else {
+            Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp)
+        }
+
+        Column(modifier = innerModifier) {
+            Text(
+                text = stringResource(R.string.ui_how_can_i_help_you_e75391),
+                style = MiuixTheme.textStyles.title2.copy(
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.3).sp,
+                ),
+                color = palette.textPrimary,
+            )
+
+            AnimatedVisibility(
+                visible = showSuggestions,
+                enter = fadeIn(tween(200)) + slideInVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                    initialOffsetY = { it / 4 },
+                ),
+                exit = fadeOut(tween(120)) + slideOutVertically(
+                    animationSpec = tween(160),
+                    targetOffsetY = { it / 5 },
+                ),
+            ) {
+                Column(
+                    modifier = Modifier.padding(top = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    suggestions.forEach { item ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onSuggestionClick(item.prompt) }
+                                .padding(horizontal = 6.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                                tint = MiuixTheme.colorScheme.primary,
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Text(
+                                text = item.title,
+                                style = MiuixTheme.textStyles.body1.copy(
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Normal,
+                                ),
+                                color = palette.textPrimary.copy(alpha = 0.88f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

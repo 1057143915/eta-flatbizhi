@@ -83,4 +83,13 @@
     <string name="task_list_archived_summary">任务清单 · %1$d/%2$d</string>
     <string name="task_list_expand">展开任务清单</string>
     <string name="task_list_collapse">收起任务清单</string>
+
+    <!-- 三期 3C：外层全局界面 ChatGPT 极简化 -->
+    <string name="flat_pane_brand_title">Eta</string>
+    <string name="flat_pane_new_chat">新建对话</string>
+    <string name="flat_pane_search_hint">搜索对话</string>
+    <string name="flat_pane_search_open">搜索历史对话</string>
+    <string name="flat_settings_search_hint">搜索设置</string>
+    <string name="flat_settings_search_empty">未找到匹配的设置项</string>
+    <string name="flat_settings_about_menu">关于与帮助</string>
 </resources>
