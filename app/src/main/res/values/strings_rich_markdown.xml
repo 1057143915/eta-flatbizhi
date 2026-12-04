@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rich_mermaid_preview_title">Mermaid Diagram</string>
+    <string name="rich_mermaid_close">Close preview</string>
+    <string name="rich_mermaid_view_diagram">View diagram</string>
+    <string name="rich_mermaid_view_source">View source</string>
+    <string name="rich_mermaid_open_fullscreen">Fullscreen preview</string>
+    <string name="rich_mermaid_render_button">Render diagram</string>
+    <string name="rich_mermaid_streaming">Generating diagram...</string>
+    <string name="rich_mermaid_summary">%1$s · %2$d lines</string>
+    <string name="rich_mermaid_kind_flowchart">Flowchart</string>
+    <string name="rich_mermaid_kind_sequence">Sequence Diagram</string>
+    <string name="rich_mermaid_kind_class">Class Diagram</string>
+    <string name="rich_mermaid_kind_state">State Diagram</string>
+    <string name="rich_mermaid_kind_er">ER Diagram</string>
+    <string name="rich_mermaid_kind_gantt">Gantt Chart</string>
+    <string name="rich_mermaid_kind_pie">Pie Chart</string>
+    <string name="rich_mermaid_kind_mindmap">Mind Map</string>
+    <string name="rich_mermaid_kind_generic">Diagram</string>
+    <string name="rich_image_loading">Loading image...</string>
+    <string name="rich_image_load_failed">Failed to load image</string>
+    <string name="rich_task_status_pending">Pending</string>
+    <string name="rich_task_status_running">In Progress</string>
+    <string name="rich_task_status_completed">Completed</string>
+    <string name="rich_task_status_failed">Failed</string>
+    <string name="rich_placeholder_generating">Preparing %1$s...</string>
+</resources>

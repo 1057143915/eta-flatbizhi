@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rich_mermaid_preview_title">Mermaid 圖表</string>
+    <string name="rich_mermaid_close">關閉預覽</string>
+    <string name="rich_mermaid_view_diagram">檢視圖表</string>
+    <string name="rich_mermaid_view_source">檢視原始碼</string>
+    <string name="rich_mermaid_open_fullscreen">全螢幕預覽</string>
+    <string name="rich_mermaid_render_button">算繪圖表</string>
+    <string name="rich_mermaid_streaming">正在產生圖表...</string>
+    <string name="rich_mermaid_summary">%1$s · %2$d 行</string>
+    <string name="rich_mermaid_kind_flowchart">流程圖</string>
+    <string name="rich_mermaid_kind_sequence">循序圖</string>
+    <string name="rich_mermaid_kind_class">類別圖</string>
+    <string name="rich_mermaid_kind_state">狀態圖</string>
+    <string name="rich_mermaid_kind_er">實體關聯圖</string>
+    <string name="rich_mermaid_kind_gantt">甘特圖</string>
+    <string name="rich_mermaid_kind_pie">圓餅圖</string>
+    <string name="rich_mermaid_kind_mindmap">心智圖</string>
+    <string name="rich_mermaid_kind_generic">結構圖</string>
+    <string name="rich_image_loading">正在載入圖片...</string>
+    <string name="rich_image_load_failed">圖片載入失敗</string>
+    <string name="rich_task_status_pending">等待中</string>
+    <string name="rich_task_status_running">進行中</string>
+    <string name="rich_task_status_completed">已完成</string>
+    <string name="rich_task_status_failed">已失敗</string>
+    <string name="rich_placeholder_generating">正在產生 %1$s...</string>
+</resources>

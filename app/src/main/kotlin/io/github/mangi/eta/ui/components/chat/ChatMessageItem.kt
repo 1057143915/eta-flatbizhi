@@ -80,6 +80,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
@@ -162,10 +163,15 @@ internal fun rememberChatImageBitmap(
             }
     }
     var asyncBitmap by remember(cacheKey) { mutableStateOf(cached) }
+    val appContext = LocalContext.current.applicationContext
     LaunchedEffect(cacheKey) {
         if (asyncBitmap != null || source.isBlank() || source.startsWith("data:", ignoreCase = true)) return@LaunchedEffect
-        val decoded = withContext(Dispatchers.IO) {
-            decodeLocalFileBitmap(source, maxDimensionPx)
+        val decoded = if (ChatNetworkImageLoader.isHttpUrl(source)) {
+            ChatNetworkImageLoader.loadBitmap(appContext, source, maxDimensionPx)
+        } else {
+            withContext(Dispatchers.IO) {
+                decodeLocalFileBitmap(source, maxDimensionPx)
+            }
         }
         if (decoded != null) {
             chatImageBitmapCache.put(cacheKey, decoded)

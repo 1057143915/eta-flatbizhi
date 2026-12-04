@@ -87,6 +87,10 @@ import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
+import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
+import io.github.mangi.eta.ui.components.chat.shell.LocalChatShellMode
+import io.github.mangi.eta.ui.components.chat.shell.flatInputContainer
+import io.github.mangi.eta.ui.components.chat.shell.rememberFlatChatPalette
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
 import io.github.mangi.eta.ui.model.AgentContextUsageUi
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
@@ -326,13 +330,15 @@ internal fun AgentChatInputBar(
             )
         }
 
+        val flatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
+        val flatPalette = if (flatShell) rememberFlatChatPalette() else null
         val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
         val inputBg = if (!isDark && MiuixTheme.colorScheme.surfaceContainer == MiuixTheme.colorScheme.surface) {
             Color(0xFFF5F6F8)
         } else {
             MiuixTheme.colorScheme.surfaceContainer
         }
-        val defaultInputBorderColor = MiuixTheme.colorScheme.outline.copy(alpha = 0.5f)
+        val defaultInputBorderColor = flatPalette?.borderSubtle ?: MiuixTheme.colorScheme.outline.copy(alpha = 0.5f)
         val inputBorderColor by animateColorAsState(
             targetValue = when {
                 isHoldingSpeech && holdCancelling -> StatusError.copy(alpha = 0.45f)
@@ -343,7 +349,7 @@ internal fun AgentChatInputBar(
             label = "input_container_border",
         )
         val inputBorderWidth by animateDpAsState(
-            targetValue = if (isHoldingSpeech) 1.dp else 0.5.dp,
+            targetValue = if (isHoldingSpeech) 1.dp else if (flatShell) 0.75.dp else 0.5.dp,
             animationSpec = tween(durationMillis = 160),
             label = "input_container_border_width",
         )
@@ -356,8 +362,17 @@ internal fun AgentChatInputBar(
                     inputContainerTopPx = coordinates.boundsInWindow().top
                 },
         ) {
-            Column(
-                modifier = Modifier
+            val containerModifier = if (flatPalette != null) {
+                Modifier
+                    .fillMaxWidth()
+                    .flatInputContainer(
+                        palette = flatPalette,
+                        borderColor = inputBorderColor,
+                        borderWidth = inputBorderWidth,
+                        cornerRadius = 26.dp,
+                    )
+            } else {
+                Modifier
                     .fillMaxWidth()
                     .glassPanel(
                         backdrop = glassBackdrop,
@@ -389,7 +404,9 @@ internal fun AgentChatInputBar(
                             Modifier
                         },
                     )
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            }
+            Column(
+                modifier = containerModifier.padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
                 Box(
                     modifier = Modifier
@@ -553,9 +570,9 @@ internal fun AgentChatInputBar(
                         val ink = MiuixTheme.colorScheme.onSurface.copy(alpha = 1f)
                         val sendButtonColor by animateColorAsState(
                             targetValue = when {
-                                showPrimaryStop -> MiuixTheme.colorScheme.onSurface
-                                canSend -> MiuixTheme.colorScheme.primary
-                                else -> ink.copy(alpha = if (isDark) 0.08f else 0.06f)
+                                showPrimaryStop -> flatPalette?.accentBackground ?: MiuixTheme.colorScheme.onSurface
+                                canSend -> flatPalette?.accentBackground ?: MiuixTheme.colorScheme.primary
+                                else -> flatPalette?.disabledBackground ?: ink.copy(alpha = if (isDark) 0.08f else 0.06f)
                             },
                             animationSpec = tween(durationMillis = 160),
                             label = "send_button_color",
@@ -615,9 +632,9 @@ internal fun AgentChatInputBar(
                                         },
                                         modifier = Modifier.size(if (stopIcon) 12.dp else 17.dp),
                                         tint = when {
-                                            stopIcon -> MiuixTheme.colorScheme.surface
-                                            canSend -> MiuixTheme.colorScheme.onPrimary
-                                            else -> ink.copy(alpha = if (isDark) 0.28f else 0.24f)
+                                            stopIcon -> flatPalette?.accentForeground ?: MiuixTheme.colorScheme.surface
+                                            canSend -> flatPalette?.accentForeground ?: MiuixTheme.colorScheme.onPrimary
+                                            else -> flatPalette?.disabledForeground ?: ink.copy(alpha = if (isDark) 0.28f else 0.24f)
                                         },
                                     )
                                 }

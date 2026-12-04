@@ -82,6 +82,10 @@ import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.ConversationBranchBoundary
 import io.github.mangi.eta.ui.state.AgentConversationRevisionReducer
+import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
+import io.github.mangi.eta.ui.components.chat.shell.FlatScrollToBottomButton
+import io.github.mangi.eta.ui.components.chat.shell.LocalChatShellMode
+import io.github.mangi.eta.ui.components.chat.shell.rememberFlatChatPalette
 import io.github.mangi.eta.ui.layout.rememberFloatingBottomBarInsets
 import io.github.mangi.eta.ui.markdown.StreamingMarkdownStateCache
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
@@ -377,7 +381,8 @@ private fun AgentChatScaffold(
     topInset: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val chatBackdrop = rememberGlassBackdrop()
+    val flatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
+    val chatBackdrop = if (flatShell) null else rememberGlassBackdrop()
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -770,7 +775,8 @@ internal fun AgentConversationMessages(
 
     // 滚动层保持整屏，输入器作为后绘制浮层；输入器高度进入列表的
     // afterContentPadding，确保跟到底部时最后一行停在输入器上方。
-    val messagesBackdrop = if (assistantOverlay) null else rememberGlassBackdrop()
+    val flatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
+    val messagesBackdrop = if (assistantOverlay || flatShell) null else rememberGlassBackdrop()
     CompositionLocalProvider(LocalOnChatItemExpand provides onExpandItem) {
         Box(modifier = modifier.clipToBounds()) {
             LazyColumn(
@@ -880,17 +886,33 @@ internal fun AgentConversationMessages(
                         scrollState.animateScrollToItem(bottomItemIndex)
                     }
                 }
-                GlassIconButton(
-                    onClick = scrollToBottom,
-                    backdrop = messagesBackdrop,
-                    size = 40.dp,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ArrowDownward,
+                if (flatShell) {
+                    val palette = rememberFlatChatPalette()
+                    FlatScrollToBottomButton(
+                        onClick = scrollToBottom,
                         contentDescription = stringResource(R.string.ui_back_to_bottom_32282e),
-                        modifier = Modifier.size(18.dp),
-                        tint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.85f),
-                    )
+                        palette = palette,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowDownward,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = palette.textPrimary,
+                        )
+                    }
+                } else {
+                    GlassIconButton(
+                        onClick = scrollToBottom,
+                        backdrop = messagesBackdrop,
+                        size = 40.dp,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowDownward,
+                            contentDescription = stringResource(R.string.ui_back_to_bottom_32282e),
+                            modifier = Modifier.size(18.dp),
+                            tint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                        )
+                    }
                 }
             }
         }
@@ -1067,7 +1089,8 @@ private fun AgentChatBottomBar(
     onRemoveFileReference: (String) -> Unit,
     onCancelMessageEdit: () -> Unit,
 ) {
-    val surface = MiuixTheme.colorScheme.surface
+    val flatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
+    val surface = if (flatShell) rememberFlatChatPalette().pageBackground else MiuixTheme.colorScheme.surface
     val bottomBarInsets = rememberFloatingBottomBarInsets(
         baseInsets = WindowInsets.navigationBars,
         fixedBottomPadding = 10.dp,

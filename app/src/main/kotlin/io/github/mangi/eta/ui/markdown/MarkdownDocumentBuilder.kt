@@ -1,6 +1,9 @@
 package io.github.mangi.eta.ui.markdown
 
 import androidx.compose.ui.text.AnnotatedString
+import io.github.mangi.eta.ui.markdown.rich.CodeHighlightPalette
+import io.github.mangi.eta.ui.markdown.rich.CodeSyntaxHighlighter
+import io.github.mangi.eta.ui.markdown.rich.RichBlockParser
 import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
@@ -143,6 +146,10 @@ private class BlockConverter(
     private fun codeFence(node: ASTNode): MarkdownBlock {
         val language = node.child(MarkdownTokenTypes.FENCE_LANG)
             ?.text()?.trim()?.substringBefore(' ')?.takeIf(String::isNotEmpty)
+        val fenceEnd = node.children.firstOrNull { it.type == MarkdownTokenTypes.CODE_FENCE_END }
+        // StreamingGfmProjection 会在虚拟闭合时把闭合围栏追加在 originalSource.length 之后，
+        // 借此可直接区分“模型已真实闭合围栏”与“仍在流式输出的未闭合围栏”。
+        val isReallyClosed = fenceEnd != null && fenceEnd.endOffset <= originalSource.length
         val body = StringBuilder()
         var inBody = false
         for (child in node.children) {
@@ -153,7 +160,43 @@ private class BlockConverter(
             }
         }
         if (body.endsWith('\n')) body.setLength(body.length - 1)
-        return MarkdownCode(node.startOffset, language, AnnotatedString(body.toString()))
+        val rawBody = body.toString()
+
+        if (RichBlockParser.isMermaidFence(language)) {
+            return MarkdownMermaid(
+                offset = node.startOffset,
+                spec = RichBlockParser.parseMermaid(rawBody),
+                isStreamingOpen = !isReallyClosed,
+            )
+        }
+
+        if (RichBlockParser.isRichJsonFence(language)) {
+            if (!isReallyClosed) {
+                return MarkdownRichPlaceholder(
+                    offset = node.startOffset,
+                    kindLabel = RichBlockParser.placeholderLabelFor(language),
+                    rawPreview = rawBody,
+                )
+            }
+            when (RichBlockParser.normalizeLanguage(language)) {
+                "eta-chart", "chart" -> RichBlockParser.parseChart(rawBody)?.let {
+                    return MarkdownChart(node.startOffset, it)
+                }
+                "eta-gallery", "eta-images" -> RichBlockParser.parseImageGrid(rawBody)?.let {
+                    return MarkdownImageGrid(node.startOffset, it)
+                }
+                "eta-task", "eta-status" -> RichBlockParser.parseTaskStatus(rawBody)?.let {
+                    return MarkdownTaskCard(node.startOffset, it)
+                }
+            }
+        }
+
+        val highlighted = CodeSyntaxHighlighter.highlight(
+            code = rawBody,
+            language = language,
+            palette = CodeHighlightPalette.forTheme(style.isDark),
+        )
+        return MarkdownCode(node.startOffset, language, highlighted)
     }
 
     private fun indentedCode(node: ASTNode): MarkdownBlock {
@@ -165,7 +208,12 @@ private class BlockConverter(
                 }
             }
         }.trimEnd('\n')
-        return MarkdownCode(node.startOffset, language = null, text = AnnotatedString(body))
+        val codeHighlighted = CodeSyntaxHighlighter.highlight(
+            code = body,
+            language = null,
+            palette = CodeHighlightPalette.forTheme(style.isDark),
+        )
+        return MarkdownCode(node.startOffset, language = null, text = codeHighlighted)
     }
 
     private fun alert(node: ASTNode): MarkdownBlock {
@@ -340,7 +388,13 @@ internal fun List<MarkdownBlock>.revealKeys(): Set<RevealBlockKey> = buildSet {
             is MarkdownAlert -> block.blocks.forEach(::collect)
             is MarkdownList -> block.items.forEach { item -> item.blocks.forEach(::collect) }
             is MarkdownTable -> (block.header + block.rows.flatten()).forEach(::collect)
-            is MarkdownRule -> Unit
+            is MarkdownRule,
+            is MarkdownMermaid,
+            is MarkdownChart,
+            is MarkdownImageGrid,
+            is MarkdownTaskCard,
+            is MarkdownRichPlaceholder,
+            -> Unit
         }
     }
     this@revealKeys.forEach(::collect)
@@ -356,7 +410,13 @@ private fun List<MarkdownBlock>.firstRevealKey(): RevealBlockKey? = asSequence()
             is MarkdownAlert -> block.blocks.firstRevealKey()
             is MarkdownList -> block.items.firstOrNull()?.markerRevealKey
             is MarkdownTable -> block.header.firstOrNull { it.text.isNotEmpty() }?.revealKey
-            is MarkdownRule -> null
+            is MarkdownRule,
+            is MarkdownMermaid,
+            is MarkdownChart,
+            is MarkdownImageGrid,
+            is MarkdownTaskCard,
+            is MarkdownRichPlaceholder,
+            -> null
         }
     }
     .firstOrNull()
