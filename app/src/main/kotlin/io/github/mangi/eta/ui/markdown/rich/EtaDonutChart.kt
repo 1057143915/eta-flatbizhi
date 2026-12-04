@@ -88,7 +88,11 @@ internal fun EtaDonutChart(
         } else {
             formatChartValue(total, spec.unit)
         }
-        val centerCaption = if (activeIndex != null) slices[activeIndex].label else (spec.unit ?: "Total")
+        val centerCaption = when {
+            activeIndex != null -> slices[activeIndex].label
+            spec.unit?.trim() == "%" -> ""
+            else -> spec.unit ?: "Total"
+        }
 
         Box(
             modifier = Modifier
@@ -189,15 +193,17 @@ internal fun EtaDonutChart(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = centerCaption,
-                    style = MiuixTheme.textStyles.footnote2.copy(fontSize = 10.sp),
-                    color = style.secondaryColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
+                if (centerCaption.isNotEmpty()) {
+                    Text(
+                        text = centerCaption,
+                        style = MiuixTheme.textStyles.footnote2.copy(fontSize = 10.sp),
+                        color = style.secondaryColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
             }
         }
 
@@ -207,6 +213,8 @@ internal fun EtaDonutChart(
         ) {
             slices.forEachIndexed { index, point ->
                 val dimmed = activeIndex != null && activeIndex != index
+                val valueLabel = formatChartValue(point.value, spec.unit)
+                val percentLabel = "${max(0, (fractions[index] * 100f).toInt())}%"
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -235,14 +243,16 @@ internal fun EtaDonutChart(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
+                    if (valueLabel != percentLabel) {
+                        Text(
+                            text = valueLabel,
+                            style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
+                            color = if (dimmed) style.markerColor else style.secondaryColor,
+                            maxLines = 1,
+                        )
+                    }
                     Text(
-                        text = formatChartValue(point.value, spec.unit),
-                        style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
-                        color = if (dimmed) style.markerColor else style.secondaryColor,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = "${max(0, (fractions[index] * 100f).toInt())}%",
+                        text = percentLabel,
                         style = MiuixTheme.textStyles.footnote2.copy(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,

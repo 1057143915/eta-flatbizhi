@@ -1,8 +1,12 @@
 package io.github.mangi.eta.ui.markdown.rich
 
+import io.github.mangi.eta.ui.markdown.MarkdownImageGrid
+import io.github.mangi.eta.ui.markdown.MarkdownParagraph
+import io.github.mangi.eta.ui.markdown.StreamingGfmParserSession
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RichBlockParserTest {
@@ -137,7 +141,7 @@ class RichBlockParserTest {
             {
               "title": "Build Pipeline",
               "status": "in_progress",
-              "progress": 1.8,
+              "progress": 150,
               "steps": [
                 {"title": "Clone", "state": "done"},
                 {"title": "Compile", "state": "active"},
@@ -155,5 +159,105 @@ class RichBlockParserTest {
 
         assertNull(RichBlockParser.parseTaskStatus("""{"title": "   "}"""))
         assertNull(RichBlockParser.parseTaskStatus("{invalid"))
+    }
+
+    @Test
+    fun parseChartAcceptsDataAndNameAliases() {
+        val bar = RichBlockParser.parseChart(
+            """
+            {
+              "type": "bar",
+              "title": "月度销售额",
+              "labels": ["1月", "2月"],
+              "series": [{"name": "销售额", "data": [120, 138], "color": "#2563EB"}]
+            }
+            """.trimIndent(),
+        )
+        assertNotNull(bar)
+        assertEquals(ChartKind.Bar, bar!!.kind)
+        assertEquals(listOf(120f, 138f), bar.series.single().values)
+        assertEquals("#2563EB", bar.series.single().colorHex)
+
+        val donut = RichBlockParser.parseChart(
+            """
+            {
+              "type": "donut",
+              "data": [
+                {"name": "直接访问", "value": 42, "color": "#2563EB"},
+                {"name": "搜索引擎", "value": 28}
+              ]
+            }
+            """.trimIndent(),
+        )
+        assertNotNull(donut)
+        assertEquals(ChartKind.Donut, donut!!.kind)
+        assertEquals(listOf("直接访问", "搜索引擎"), donut.slices.map { it.label })
+        assertEquals("#2563EB", donut.slices.first().colorHex)
+    }
+
+    @Test
+    fun parseTaskStatusAcceptsStatusAliasAndPercentProgress() {
+        val task = RichBlockParser.parseTaskStatus(
+            """
+            {
+              "title": "季度市场调研报告",
+              "status": "in_progress",
+              "progress": 65,
+              "steps": [
+                {"name": "收集问卷数据", "status": "completed", "description": "已全部入库"},
+                {"label": "清洗并去重", "status": "running"},
+                {"title": "校验历史数据", "status": "failed"}
+              ]
+            }
+            """.trimIndent(),
+        )
+        assertNotNull(task)
+        assertEquals(0.65f, task!!.progress!!, 0.0001f)
+        assertEquals(TaskStepState.Completed, task.steps[0].state)
+        assertEquals("已全部入库", task.steps[0].detail)
+        assertEquals(TaskStepState.Running, task.steps[1].state)
+        assertEquals(TaskStepState.Failed, task.steps[2].state)
+    }
+
+    @Test
+    fun parseImageGridAcceptsSrcPathAndAltAliases() {
+        val grid = RichBlockParser.parseImageGrid(
+            """
+            {
+              "items": [
+                {"src": "https://example.com/a.jpg", "alt": "远程图"},
+                {"path": "/sdcard/Pictures/b.png", "title": "本地图"}
+              ]
+            }
+            """.trimIndent(),
+        )
+        assertNotNull(grid)
+        assertEquals(2, grid!!.items.size)
+        assertEquals("https://example.com/a.jpg", grid.items[0].url)
+        assertEquals("远程图", grid.items[0].caption)
+        assertEquals("/sdcard/Pictures/b.png", grid.items[1].url)
+        assertEquals("本地图", grid.items[1].caption)
+    }
+
+    @Test
+    fun markdownStandaloneImageParagraphConvertsToImageGridOnlyWhenClean() {
+        val parser = StreamingGfmParserSession()
+
+        val standaloneSource = "![地球](https://example.com/earth.jpg)\n\n![本地图](/sdcard/a.png)"
+        val standaloneDoc = parser.parse(standaloneSource, isComplete = true).document
+        assertEquals(2, standaloneDoc.blocks.size)
+        val firstGrid = standaloneDoc.blocks[0] as MarkdownImageGrid
+        assertEquals("https://example.com/earth.jpg", firstGrid.spec.items.single().url)
+        assertEquals("地球", firstGrid.spec.items.single().caption)
+        val secondGrid = standaloneDoc.blocks[1] as MarkdownImageGrid
+        assertEquals("/sdcard/a.png", secondGrid.spec.items.single().url)
+
+        val inlineMixedSource = "请看这张图 ![配图](https://example.com/a.jpg) 的细节"
+        val inlineMixedDoc = parser.parse(inlineMixedSource, isComplete = true).document
+        assertTrue(inlineMixedDoc.blocks.single() is MarkdownParagraph)
+
+        val streamingPartial = "![尚未闭合](https://example.com/a.jpg"
+        val streamingDoc = parser.parse(streamingPartial, isComplete = false).document
+        assertTrue(streamingDoc.blocks.all { it !is MarkdownImageGrid })
     }
 }

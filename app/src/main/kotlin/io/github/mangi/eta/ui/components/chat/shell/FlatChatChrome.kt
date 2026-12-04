@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,7 +17,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -70,7 +70,7 @@ internal fun FlatCircleIconButton(
 }
 
 /**
- * 极简顶栏背景容器：顶部实底承接状态栏，底部做短距平滑渐隐，不使用任何模糊层。
+ * 极简顶栏背景容器：纯色不透明底 + 底部极细分割线，避免半透明渐隐在长截屏拼接时产生重影。
  */
 @Composable
 internal fun FlatTopBarContainer(
@@ -78,19 +78,20 @@ internal fun FlatTopBarContainer(
     palette: FlatChatPalette = rememberFlatChatPalette(),
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val brush = remember(palette.pageBackground) {
-        Brush.verticalGradient(
-            0.0f to palette.pageBackground,
-            0.84f to palette.pageBackground.copy(alpha = 0.96f),
-            1.0f to Color.Transparent,
-        )
-    }
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(brush),
-        content = content,
-    )
+            .background(palette.pageBackground),
+    ) {
+        content()
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(0.5.dp)
+                .background(palette.borderSubtle.copy(alpha = 0.6f)),
+        )
+    }
 }
 
 /**

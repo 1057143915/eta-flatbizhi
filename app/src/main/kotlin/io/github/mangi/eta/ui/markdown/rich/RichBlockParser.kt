@@ -103,33 +103,38 @@ internal object RichBlockParser {
     fun parseChart(rawBody: String): ChartBlockSpec? {
         val dto = runCatching { json.decodeFromString<ChartPayloadDto>(rawBody.trim()) }.getOrNull()
             ?: return null
+        val rawSlices = if (dto.slices.isNotEmpty()) dto.slices else dto.data
         val kind = when (dto.type?.trim()?.lowercase()) {
             "bar" -> ChartKind.Bar
             "line" -> ChartKind.Line
             "donut", "pie" -> ChartKind.Donut
             else -> when {
-                dto.slices.isNotEmpty() -> ChartKind.Donut
+                rawSlices.isNotEmpty() -> ChartKind.Donut
                 dto.series.isNotEmpty() -> ChartKind.Bar
                 else -> return null
             }
         }
 
         val cleanSeries = dto.series
-            .filter { it.values.isNotEmpty() && it.values.all(Float::isFinite) }
-            .map { s ->
+            .mapNotNull { s ->
+                val resolvedValues = if (s.values.isNotEmpty()) s.values else s.data
+                if (resolvedValues.isEmpty() || !resolvedValues.all(Float::isFinite)) return@mapNotNull null
+                val resolvedColor = (s.colorHex ?: s.color)?.takeIf { it.isNotBlank() }
                 ChartSeries(
                     name = s.name.ifBlank { "Series" },
-                    values = s.values,
-                    colorHex = s.colorHex?.takeIf { it.isNotBlank() },
+                    values = resolvedValues,
+                    colorHex = resolvedColor,
                 )
             }
-        val cleanSlices = dto.slices
-            .filter { it.label.isNotBlank() && it.value.isFinite() && it.value >= 0f }
-            .map { p ->
+        val cleanSlices = rawSlices
+            .mapNotNull { p ->
+                val resolvedLabel = p.label.ifBlank { p.name }.trim()
+                if (resolvedLabel.isEmpty() || !p.value.isFinite() || p.value < 0f) return@mapNotNull null
+                val resolvedColor = (p.colorHex ?: p.color)?.takeIf { it.isNotBlank() }
                 ChartDataPoint(
-                    label = p.label.trim(),
+                    label = resolvedLabel,
                     value = p.value,
-                    colorHex = p.colorHex?.takeIf { it.isNotBlank() },
+                    colorHex = resolvedColor,
                 )
             }
 
@@ -164,11 +169,17 @@ internal object RichBlockParser {
             ?: return null
         val items = dto.items
             .mapNotNull { item ->
-                val url = item.url.trim()
+                val url = listOf(item.url, item.src, item.path)
+                    .firstOrNull { it.isNotBlank() }
+                    ?.trim()
+                    .orEmpty()
                 if (url.isEmpty()) return@mapNotNull null
+                val caption = (item.caption ?: item.alt ?: item.title)
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
                 ImageGridItemSpec(
                     url = url,
-                    caption = item.caption?.trim()?.takeIf { it.isNotEmpty() },
+                    caption = caption,
                     aspectRatio = item.aspectRatio?.takeIf { it.isFinite() && it > 0.1f && it < 10f },
                 )
             }
@@ -185,15 +196,20 @@ internal object RichBlockParser {
             ?: return null
         val title = dto.title?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val steps = dto.steps.mapNotNull { step ->
-            val stepTitle = step.title?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val stepTitle = (step.title ?: step.name ?: step.label)?.trim()?.takeIf { it.isNotEmpty() }
+                ?: return@mapNotNull null
+            val stepDetail = (step.detail ?: step.description)?.trim()?.takeIf { it.isNotEmpty() }
             TaskStepSpec(
                 title = stepTitle,
-                detail = step.detail?.trim()?.takeIf { it.isNotEmpty() },
-                state = parseTaskState(step.state, fallback = TaskStepState.Pending),
+                detail = stepDetail,
+                state = parseTaskState(step.state ?: step.status, fallback = TaskStepState.Pending),
             )
         }
         val status = parseTaskState(dto.status, fallback = TaskStepState.Running)
-        val progress = dto.progress?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
+        val progress = dto.progress
+            ?.takeIf { it.isFinite() }
+            ?.let { if (it > 1f && it <= 100f) it / 100f else it }
+            ?.coerceIn(0f, 1f)
         return TaskStatusSpec(
             title = title,
             summary = dto.summary?.trim()?.takeIf { it.isNotEmpty() },
@@ -412,20 +428,25 @@ internal object RichBlockParser {
         val labels: List<String> = emptyList(),
         val series: List<ChartSeriesDto> = emptyList(),
         val slices: List<ChartSliceDto> = emptyList(),
+        val data: List<ChartSliceDto> = emptyList(),
     )
 
     @Serializable
     private data class ChartSeriesDto(
         val name: String = "",
         val values: List<Float> = emptyList(),
+        val data: List<Float> = emptyList(),
         val colorHex: String? = null,
+        val color: String? = null,
     )
 
     @Serializable
     private data class ChartSliceDto(
         val label: String = "",
+        val name: String = "",
         val value: Float = 0f,
         val colorHex: String? = null,
+        val color: String? = null,
     )
 
     @Serializable
@@ -437,7 +458,11 @@ internal object RichBlockParser {
     @Serializable
     private data class ImageGridItemDto(
         val url: String = "",
+        val src: String = "",
+        val path: String = "",
         val caption: String? = null,
+        val alt: String? = null,
+        val title: String? = null,
         val aspectRatio: Float? = null,
     )
 
@@ -453,7 +478,11 @@ internal object RichBlockParser {
     @Serializable
     private data class TaskStepDto(
         val title: String? = null,
+        val name: String? = null,
+        val label: String? = null,
         val detail: String? = null,
+        val description: String? = null,
         val state: String? = null,
+        val status: String? = null,
     )
 }

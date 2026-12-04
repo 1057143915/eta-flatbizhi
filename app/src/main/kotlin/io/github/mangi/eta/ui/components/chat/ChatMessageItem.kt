@@ -141,6 +141,12 @@ private val chatImageBitmapCache = object : LruCache<String, ImageBitmap>(48 * 1
         (value.width * value.height * 4).coerceAtLeast(1)
 }
 
+internal sealed interface ChatImageLoadState {
+    data object Loading : ChatImageLoadState
+    data class Loaded(val bitmap: ImageBitmap) : ChatImageLoadState
+    data object Failed : ChatImageLoadState
+}
+
 @Composable
 internal fun rememberDataUrlBitmap(dataUrl: String): ImageBitmap? =
     rememberChatImageBitmap(source = dataUrl, maxDimensionPx = 1600)
@@ -148,39 +154,72 @@ internal fun rememberDataUrlBitmap(dataUrl: String): ImageBitmap? =
 /**
  * 统一聊天图片解码器：
  * - `data:image/...;base64,...` 同步命中/写入 LRU 缓存，保持现有用户预览图零首帧闪烁；
- * - 本地原图文件（含 AI 生图 1K~4K 高清图）在 IO 线程按 [maxDimensionPx] 采样解码，避免主线程卡顿与 OOM。
+ * - 本地原图文件（含 AI 生图 1K~4K 高清图）与网络图片在 IO 线程按 [maxDimensionPx] 采样解码，避免主线程卡顿与 OOM。
  */
 @Composable
 internal fun rememberChatImageBitmap(
     source: String,
     maxDimensionPx: Int = 1600,
-): ImageBitmap? {
+): ImageBitmap? =
+    (rememberChatImageState(source = source, maxDimensionPx = maxDimensionPx) as? ChatImageLoadState.Loaded)?.bitmap
+
+@Composable
+internal fun rememberChatImageState(
+    source: String,
+    maxDimensionPx: Int = 1600,
+    retryNonce: Int = 0,
+): ChatImageLoadState {
     val cacheKey = remember(source, maxDimensionPx) { "$maxDimensionPx|$source" }
-    val cached = remember(cacheKey) {
-        chatImageBitmapCache.get(cacheKey)
-            ?: if (source.startsWith("data:", ignoreCase = true)) {
-                decodeDataUrlBitmap(source)?.also { chatImageBitmapCache.put(cacheKey, it) }
-            } else {
-                null
+    val initialState = remember(cacheKey, retryNonce) {
+        if (source.isBlank()) {
+            ChatImageLoadState.Failed
+        } else if (retryNonce == 0) {
+            val cached = chatImageBitmapCache.get(cacheKey)
+                ?: if (source.startsWith("data:", ignoreCase = true)) {
+                    decodeDataUrlBitmap(source)?.also { chatImageBitmapCache.put(cacheKey, it) }
+                } else {
+                    null
+                }
+            when {
+                cached != null -> ChatImageLoadState.Loaded(cached)
+                source.startsWith("data:", ignoreCase = true) -> ChatImageLoadState.Failed
+                else -> ChatImageLoadState.Loading
             }
+        } else {
+            if (source.startsWith("data:", ignoreCase = true)) {
+                decodeDataUrlBitmap(source)?.let {
+                    chatImageBitmapCache.put(cacheKey, it)
+                    ChatImageLoadState.Loaded(it)
+                } ?: ChatImageLoadState.Failed
+            } else {
+                ChatImageLoadState.Loading
+            }
+        }
     }
-    var asyncBitmap by remember(cacheKey) { mutableStateOf(cached) }
+    var state by remember(cacheKey, retryNonce) { mutableStateOf(initialState) }
     val appContext = LocalContext.current.applicationContext
-    LaunchedEffect(cacheKey) {
-        if (asyncBitmap != null || source.isBlank() || source.startsWith("data:", ignoreCase = true)) return@LaunchedEffect
+    LaunchedEffect(cacheKey, retryNonce) {
+        if (state !is ChatImageLoadState.Loading) return@LaunchedEffect
         val decoded = if (ChatNetworkImageLoader.isHttpUrl(source)) {
-            ChatNetworkImageLoader.loadBitmap(appContext, source, maxDimensionPx)
+            ChatNetworkImageLoader.loadBitmap(
+                context = appContext,
+                url = source,
+                maxDimensionPx = maxDimensionPx,
+                forceRefresh = retryNonce > 0,
+            )
         } else {
             withContext(Dispatchers.IO) {
                 decodeLocalFileBitmap(source, maxDimensionPx)
             }
         }
-        if (decoded != null) {
+        state = if (decoded != null) {
             chatImageBitmapCache.put(cacheKey, decoded)
-            asyncBitmap = decoded
+            ChatImageLoadState.Loaded(decoded)
+        } else {
+            ChatImageLoadState.Failed
         }
     }
-    return asyncBitmap
+    return state
 }
 
 internal fun decodeDataUrlBitmap(dataUrl: String): ImageBitmap? {

@@ -3,6 +3,8 @@ package io.github.mangi.eta.ui.markdown
 import androidx.compose.ui.text.AnnotatedString
 import io.github.mangi.eta.ui.markdown.rich.CodeHighlightPalette
 import io.github.mangi.eta.ui.markdown.rich.CodeSyntaxHighlighter
+import io.github.mangi.eta.ui.markdown.rich.ImageGridItemSpec
+import io.github.mangi.eta.ui.markdown.rich.ImageGridSpec
 import io.github.mangi.eta.ui.markdown.rich.RichBlockParser
 import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementTypes
@@ -115,12 +117,73 @@ private class BlockConverter(
         if (math != null) {
             return blockMath(math, blockOffset = node.startOffset)
         }
+        extractStandaloneImages(meaningful)?.let { grid ->
+            return MarkdownImageGrid(offset = node.startOffset, spec = grid)
+        }
         val content = inline(node.children)
         return if (content.text.isEmpty()) {
             null
         } else {
             MarkdownParagraph(node.startOffset, content.text, content.inlineMath)
         }
+    }
+
+    private fun extractStandaloneImages(meaningful: List<ASTNode>): ImageGridSpec? {
+        if (meaningful.isEmpty() || meaningful.size > 4 || meaningful.any { it.type != MarkdownElementTypes.IMAGE }) {
+            return null
+        }
+        val items = ArrayList<ImageGridItemSpec>(meaningful.size)
+        for (imgNode in meaningful) {
+            // 流式未结束或虚拟闭合尾部的不完整图片语法暂不发起图片加载。
+            if (imgNode.endOffset > originalSource.length) return null
+            val inlineLink = imgNode.child(MarkdownElementTypes.INLINE_LINK)
+            val fullRefLink = if (inlineLink == null) imgNode.child(MarkdownElementTypes.FULL_REFERENCE_LINK) else null
+            val shortRefLink = if (inlineLink == null && fullRefLink == null) {
+                imgNode.child(MarkdownElementTypes.SHORT_REFERENCE_LINK)
+            } else {
+                null
+            }
+            val rawAlt: String
+            val destination: String?
+            when {
+                inlineLink != null -> {
+                    rawAlt = inlineLink.child(MarkdownElementTypes.LINK_TEXT)?.text()
+                        ?.removeSurrounding("[", "]")?.trim().orEmpty()
+                    destination = inlineLink.child(MarkdownElementTypes.LINK_DESTINATION)?.text()
+                        ?.removeSurrounding("<", ">")?.trim()
+                }
+                fullRefLink != null -> {
+                    rawAlt = fullRefLink.child(MarkdownElementTypes.LINK_TEXT)?.text()
+                        ?.removeSurrounding("[", "]")?.trim().orEmpty()
+                    val label = fullRefLink.child(MarkdownElementTypes.LINK_LABEL)?.text()
+                    destination = if (label != null) links?.getLinkInfo(label)?.destination?.toString()?.trim() else null
+                }
+                shortRefLink != null -> {
+                    rawAlt = shortRefLink.child(MarkdownElementTypes.LINK_TEXT)?.text()
+                        ?.removeSurrounding("[", "]")?.trim().orEmpty()
+                    val label = shortRefLink.child(MarkdownElementTypes.LINK_LABEL)?.text()
+                    destination = if (label != null) links?.getLinkInfo(label)?.destination?.toString()?.trim() else null
+                }
+                else -> return null
+            }
+            val src = destination ?: return null
+            if (!isRenderableImageSource(src)) return null
+            items += ImageGridItemSpec(
+                url = src,
+                caption = rawAlt.takeIf { it.isNotEmpty() },
+            )
+        }
+        return if (items.isEmpty()) null else ImageGridSpec(title = null, items = items)
+    }
+
+    private fun isRenderableImageSource(source: String): Boolean {
+        val trimmed = source.trim()
+        if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return false
+        return trimmed.startsWith("https://", ignoreCase = true) ||
+            trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("data:image/", ignoreCase = true) ||
+            trimmed.startsWith("file://", ignoreCase = true) ||
+            trimmed.startsWith("/")
     }
 
     private fun blockMath(node: ASTNode, blockOffset: Int = node.startOffset): MarkdownBlock? {

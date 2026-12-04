@@ -902,13 +902,29 @@ internal fun AgentConversationMessages(
                 }
             }
 
+            var scrollButtonReady by remember { mutableStateOf(true) }
+            LaunchedEffect(scrollState.isScrollInProgress) {
+                if (scrollState.isScrollInProgress) {
+                    scrollButtonReady = false
+                } else {
+                    delay(450L)
+                    scrollButtonReady = true
+                }
+            }
+
             AnimatedVisibility(
-                visible = !keepBottomAnchored && !isAtBottom,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = bottomInset + 8.dp),
+                visible = !keepBottomAnchored && !isAtBottom && scrollButtonReady,
+                modifier = if (flatShell) {
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 16.dp, bottom = bottomInset + 10.dp)
+                } else {
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = bottomInset + 8.dp)
+                },
                 enter = fadeIn(tween(160)) + scaleIn(tween(180), initialScale = 0.82f),
-                exit = fadeOut(tween(100)) + scaleOut(tween(120), targetScale = 0.86f),
+                exit = fadeOut(tween(60)) + scaleOut(tween(60), targetScale = 0.86f),
             ) {
                 val scrollToBottom: () -> Unit = {
                     suppressAutoReanchor = false
@@ -1121,7 +1137,8 @@ private fun AgentChatBottomBar(
     onCancelMessageEdit: () -> Unit,
 ) {
     val flatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
-    val surface = if (flatShell) rememberFlatChatPalette().pageBackground else MiuixTheme.colorScheme.surface
+    val flatPalette = if (flatShell) rememberFlatChatPalette() else null
+    val surface = flatPalette?.pageBackground ?: MiuixTheme.colorScheme.surface
     val bottomBarInsets = rememberFloatingBottomBarInsets(
         baseInsets = WindowInsets.navigationBars,
         fixedBottomPadding = 10.dp,
@@ -1131,24 +1148,40 @@ private fun AgentChatBottomBar(
             .fillMaxWidth()
             .then(if (imeAvoidanceEnabled) Modifier.imePadding() else Modifier),
     ) {
-        // 底部以连续垂直渐隐承接悬浮输入胶囊，避免一整块不透明实心矩形把消息流生硬截断。
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        0.26f to surface.copy(alpha = 0.86f),
-                        0.55f to surface.copy(alpha = 0.98f),
-                        1.0f to surface,
+        if (flatShell && flatPalette != null) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(surface),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(0.5.dp)
+                        .background(flatPalette.borderSubtle.copy(alpha = 0.6f)),
+                )
+            }
+        } else {
+            // 底部以连续垂直渐隐承接悬浮输入胶囊，避免一整块不透明实心矩形把消息流生硬截断。
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.26f to surface.copy(alpha = 0.86f),
+                            0.55f to surface.copy(alpha = 0.98f),
+                            1.0f to surface,
+                        ),
                     ),
-                ),
-        )
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(bottomBarInsets)
-                .padding(top = 14.dp, start = 14.dp, end = 14.dp, bottom = 10.dp),
+                .padding(top = if (flatShell) 8.dp else 14.dp, start = 14.dp, end = 14.dp, bottom = 10.dp),
         ) {
             AgentChatInputBar(
                 input = input,

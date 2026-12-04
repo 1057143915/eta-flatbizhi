@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -23,6 +24,10 @@ internal object ChatNetworkImageLoader {
     private const val MAX_IMAGE_BYTES = 10L * 1024L * 1024L
     private const val MAX_DISK_CACHE_BYTES = 64L * 1024L * 1024L
     private const val CACHE_DIR_NAME = "chat_net_images"
+    private const val BROWSER_USER_AGENT =
+        "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+    private const val ACCEPT_HEADER = "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"
+    private const val ACCEPT_LANGUAGE_HEADER = "zh-CN,zh;q=0.9,en;q=0.8"
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -43,18 +48,21 @@ internal object ChatNetworkImageLoader {
         context: Context,
         url: String,
         maxDimensionPx: Int = 1600,
+        forceRefresh: Boolean = false,
     ): ImageBitmap? = withContext(Dispatchers.IO) {
         if (!isHttpUrl(url)) return@withContext null
         val cacheDir = File(context.applicationContext.cacheDir, CACHE_DIR_NAME).apply { mkdirs() }
         val cacheFile = File(cacheDir, sha256Hex(url))
 
-        if (cacheFile.isFile && cacheFile.length() > 0L) {
+        if (forceRefresh) {
+            cacheFile.delete()
+        } else if (cacheFile.isFile && cacheFile.length() > 0L) {
             cacheFile.setLastModified(System.currentTimeMillis())
             decodeSampledFile(cacheFile, maxDimensionPx)?.let { return@withContext it }
             cacheFile.delete()
         }
 
-        val downloaded = downloadToFile(url, cacheFile, cacheDir) ?: return@withContext null
+        val downloaded = downloadToFile(url, cacheFile, cacheDir, forceRefresh) ?: return@withContext null
         decodeSampledFile(downloaded, maxDimensionPx)
     }
 
@@ -62,40 +70,25 @@ internal object ChatNetworkImageLoader {
         url: String,
         targetFile: File,
         cacheDir: File,
+        forceRefresh: Boolean,
     ): File? = diskMutex.withLock {
-        if (targetFile.isFile && targetFile.length() > 0L) {
+        if (!forceRefresh && targetFile.isFile && targetFile.length() > 0L) {
             return@withLock targetFile
         }
         val tempFile = File(cacheDir, "${targetFile.name}.tmp")
-        val success = runCatching {
-            val request = Request.Builder()
-                .url(url)
-                .header("Accept", "image/*,*/*;q=0.8")
-                .build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@runCatching false
-                val body = response.body ?: return@runCatching false
-                val contentLength = body.contentLength()
-                if (contentLength > MAX_IMAGE_BYTES) return@runCatching false
-
-                var totalBytes = 0L
-                val buffer = ByteArray(8192)
-                body.byteStream().use { input ->
-                    FileOutputStream(tempFile).use { output ->
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read <= 0) break
-                            totalBytes += read
-                            if (totalBytes > MAX_IMAGE_BYTES) return@runCatching false
-                            output.write(buffer, 0, read)
-                        }
-                    }
-                }
-                totalBytes > 0L
+        var status = executeDownload(url = url, referer = null, tempFile = tempFile)
+        if (status in setOf(401, 403, 406)) {
+            val originReferer = url.toHttpUrlOrNull()?.let { httpUrl ->
+                "${httpUrl.scheme}://${httpUrl.host}/"
             }
-        }.getOrDefault(false)
+            if (!originReferer.isNullOrBlank()) {
+                tempFile.delete()
+                status = executeDownload(url = url, referer = originReferer, tempFile = tempFile)
+            }
+        }
 
-        if (!success) {
+        val validImage = status in 200..299 && tempFile.isFile && isDecodableImage(tempFile)
+        if (!validImage) {
             tempFile.delete()
             return@withLock null
         }
@@ -108,6 +101,49 @@ internal object ChatNetworkImageLoader {
         trimDiskCacheLocked(cacheDir)
         targetFile
     }
+
+    private fun executeDownload(
+        url: String,
+        referer: String?,
+        tempFile: File,
+    ): Int = runCatching {
+        val builder = Request.Builder()
+            .url(url)
+            .header("User-Agent", BROWSER_USER_AGENT)
+            .header("Accept", ACCEPT_HEADER)
+            .header("Accept-Language", ACCEPT_LANGUAGE_HEADER)
+        if (!referer.isNullOrBlank()) {
+            builder.header("Referer", referer)
+        }
+        client.newCall(builder.build()).execute().use { response ->
+            val code = response.code
+            if (!response.isSuccessful) return@use code
+            val body = response.body
+            val contentLength = body.contentLength()
+            if (contentLength > MAX_IMAGE_BYTES) return@use -1
+
+            var totalBytes = 0L
+            val buffer = ByteArray(8192)
+            body.byteStream().use { input ->
+                FileOutputStream(tempFile).use { output ->
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        totalBytes += read
+                        if (totalBytes > MAX_IMAGE_BYTES) return@use -1
+                        output.write(buffer, 0, read)
+                    }
+                }
+            }
+            if (totalBytes > 0L) code else -1
+        }
+    }.getOrDefault(-1)
+
+    private fun isDecodableImage(file: File): Boolean = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        bounds.outWidth > 0 && bounds.outHeight > 0
+    }.getOrDefault(false)
 
     private fun trimDiskCacheLocked(cacheDir: File) {
         val files = cacheDir.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") } ?: return

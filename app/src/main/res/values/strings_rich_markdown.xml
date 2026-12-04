@@ -53,4 +53,6 @@
     <string name="rich_doc_kind_notes">Notes</string>
     <string name="rich_doc_kind_codedoc">Spec</string>
     <string name="rich_doc_kind_generic">Document</string>
+    <string name="rich_image_tap_retry">Tap to retry</string>
+    <string name="rich_doc_copy">Copy text</string>
 </resources>

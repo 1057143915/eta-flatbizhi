@@ -189,7 +189,7 @@ internal fun EtaDocumentCard(
                     text = if (copied) {
                         stringResource(R.string.copy_copied)
                     } else {
-                        stringResource(R.string.copy_code)
+                        stringResource(R.string.rich_doc_copy)
                     },
                     style = MiuixTheme.textStyles.footnote2.copy(
                         fontSize = 11.5.sp,

@@ -53,4 +53,6 @@
     <string name="rich_doc_kind_notes">笔记</string>
     <string name="rich_doc_kind_codedoc">技术文档</string>
     <string name="rich_doc_kind_generic">文档</string>
+    <string name="rich_image_tap_retry">点击重试</string>
+    <string name="rich_doc_copy">复制正文</string>
 </resources>

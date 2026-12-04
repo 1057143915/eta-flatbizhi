@@ -18,10 +18,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,18 +41,16 @@ import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.components.ChatImagePreviewer
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
-import io.github.mangi.eta.ui.components.chat.ChatNetworkImageLoader
-import io.github.mangi.eta.ui.components.chat.rememberChatImageBitmap
+import io.github.mangi.eta.ui.components.chat.ChatImageLoadState
+import io.github.mangi.eta.ui.components.chat.rememberChatImageState
 import io.github.mangi.eta.ui.markdown.MarkdownStyle
-import java.io.File
-import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 2×2 带标题图片网格组件：
- * - 统一通过 [rememberChatImageBitmap] 解码本地图、AI 生图、data:image 与 OkHttp 网络图；
+ * - 统一通过 [rememberChatImageState] 解码本地图、AI 生图、data:image 与 OkHttp 网络图；
  * - 接入 [LocalChatImagePreviewer] 原位共享边界全屏预览；
  * - 1 张宽幅自适应、2 张并排、3~4 张 2×2 网格，每图底部可选渐变遮罩与标题。
  */
@@ -156,29 +153,14 @@ private fun GridImageTile(
     onBoundsChanged: (Rect) -> Unit,
     onClick: () -> Unit,
 ) {
-    val bitmap = rememberChatImageBitmap(source = item.url, maxDimensionPx = 1200)
-    var loadTimedOut by remember(item.url) { mutableStateOf(false) }
-
-    val immediateMissing = remember(item.url, bitmap) {
-        if (bitmap != null) {
-            false
-        } else {
-            val trimmed = item.url.trim()
-            trimmed.isEmpty() ||
-                (!trimmed.startsWith("data:", ignoreCase = true) &&
-                    !ChatNetworkImageLoader.isHttpUrl(trimmed) &&
-                    !File(trimmed.removePrefix("file://")).isFile)
-        }
-    }
-
-    LaunchedEffect(item.url, bitmap) {
-        if (bitmap != null || immediateMissing) {
-            loadTimedOut = false
-            return@LaunchedEffect
-        }
-        delay(12_000L)
-        loadTimedOut = true
-    }
+    var retryNonce by remember(item.url) { mutableIntStateOf(0) }
+    val loadState = rememberChatImageState(
+        source = item.url,
+        maxDimensionPx = 1200,
+        retryNonce = retryNonce,
+    )
+    val canRetry = loadState is ChatImageLoadState.Failed && item.url.isNotBlank()
+    val canPreview = loadState is ChatImageLoadState.Loaded && previewer != null
 
     val shape = RoundedCornerShape(12.dp)
     Box(
@@ -192,19 +174,24 @@ private fun GridImageTile(
             .clip(shape)
             .background(style.codeBackground, shape)
             .border(0.5.dp, style.subtleBorderColor, shape)
-            .clickable(enabled = bitmap != null && previewer != null, onClick = onClick),
+            .clickable(enabled = canPreview || canRetry) {
+                when {
+                    canPreview -> onClick()
+                    canRetry -> retryNonce += 1
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
-        when {
-            bitmap != null -> {
+        when (loadState) {
+            is ChatImageLoadState.Loaded -> {
                 Image(
-                    bitmap = bitmap,
+                    bitmap = loadState.bitmap,
                     contentDescription = item.caption ?: stringResource(R.string.rich_image_loading),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            immediateMissing || loadTimedOut -> {
+            ChatImageLoadState.Failed -> {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -223,9 +210,18 @@ private fun GridImageTile(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (item.url.isNotBlank()) {
+                        Text(
+                            text = stringResource(R.string.rich_image_tap_retry),
+                            style = MiuixTheme.textStyles.footnote2.copy(fontSize = 10.sp),
+                            color = style.markerColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
-            else -> {
+            ChatImageLoadState.Loading -> {
                 Text(
                     text = stringResource(R.string.rich_image_loading),
                     style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
