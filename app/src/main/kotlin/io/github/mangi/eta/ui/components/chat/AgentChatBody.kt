@@ -4,10 +4,12 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -79,6 +81,8 @@ import androidx.compose.ui.util.fastCoerceIn
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.browser.BrowserSessionSnapshot
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
+import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
+import io.github.mangi.eta.agent.tasklist.TaskListSnapshot
 import io.github.mangi.eta.data.model.ChatBackgroundType
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.ConversationBranchBoundary
@@ -416,6 +420,9 @@ private fun AgentChatScaffold(
 ) {
     val flatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
     val chatBackdrop = if (flatShell) null else rememberGlassBackdrop()
+    val activeTaskSnapshot = remember(visibleMessages, isStreaming) {
+        if (!isStreaming) null else extractCurrentTurnTaskListSnapshot(visibleMessages)
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -434,6 +441,7 @@ private fun AgentChatScaffold(
                 contextUsage = contextUsage,
                 showContextUsage = hasMessages,
                 isStreaming = isStreaming,
+                activeTaskSnapshot = activeTaskSnapshot,
                 reasoningEffort = reasoningEffort,
                 availableReasoningEfforts = availableReasoningEfforts,
                 pendingImages = pendingImages,
@@ -1112,6 +1120,7 @@ private fun AgentChatBottomBar(
     contextUsage: AgentContextUsageUi,
     showContextUsage: Boolean,
     isStreaming: Boolean,
+    activeTaskSnapshot: TaskListSnapshot?,
     reasoningEffort: ReasoningEffort,
     availableReasoningEfforts: List<ReasoningEffort>,
     pendingImages: List<PendingImageUi>,
@@ -1181,6 +1190,29 @@ private fun AgentChatBottomBar(
                 .windowInsetsPadding(bottomBarInsets)
                 .padding(top = if (flatShell) 8.dp else 14.dp, start = 14.dp, end = 14.dp, bottom = 10.dp),
         ) {
+            AnimatedVisibility(
+                visible = activeTaskSnapshot != null,
+                enter = fadeIn(tween(180)) + expandVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                    expandFrom = Alignment.Bottom,
+                ),
+                exit = fadeOut(tween(120)) + shrinkVertically(
+                    animationSpec = tween(150),
+                    shrinkTowards = Alignment.Bottom,
+                ),
+            ) {
+                activeTaskSnapshot?.let { snapshot ->
+                    LiveTaskProgressBar(
+                        snapshot = snapshot,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                    )
+                }
+            }
             AgentChatInputBar(
                 input = input,
                 isCompacting = isCompacting,
@@ -1218,6 +1250,18 @@ private fun AgentChatBottomBar(
             )
         }
     }
+}
+
+private fun extractCurrentTurnTaskListSnapshot(
+    messages: List<AgentChatMessageUi>,
+): TaskListSnapshot? {
+    val lastUserIndex = messages.indexOfLast { it is UserMessageUi }
+    for (i in messages.lastIndex downTo (lastUserIndex + 1).coerceAtLeast(0)) {
+        val tool = messages[i] as? ToolActivityMessageUi ?: continue
+        if (tool.toolName != AgentTaskListToolCatalog.TOOL_NAME) continue
+        TaskListSnapshot.decode(tool.command)?.let { return it }
+    }
+    return null
 }
 
 private const val BOTTOM_FOLLOW_RESPONSE_SECONDS = 0.085f

@@ -74,4 +74,13 @@
     <string name="chat_bg_surface_translucent">Translucent card</string>
     <string name="chat_bg_preview_user">Summarize today\'s progress</string>
     <string name="chat_bg_preview_ai">All tasks are on track and readable over wallpaper.</string>
+
+    <!-- 三期 3B：实时底部任务清单与工作过程归档 -->
+    <string name="tool_update_task_list">Update task list</string>
+    <string name="task_list_progress_running">%1$d/%2$d · Active: %3$s</string>
+    <string name="task_list_progress_completed">%1$d/%2$d · All completed</string>
+    <string name="task_list_progress_paused">%1$d/%2$d · %3$s</string>
+    <string name="task_list_archived_summary">Task list · %1$d/%2$d</string>
+    <string name="task_list_expand">Expand task list</string>
+    <string name="task_list_collapse">Collapse task list</string>
 </resources>

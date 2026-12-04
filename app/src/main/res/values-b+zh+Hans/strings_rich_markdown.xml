@@ -74,4 +74,13 @@
     <string name="chat_bg_surface_translucent">轻透明底板</string>
     <string name="chat_bg_preview_user">帮我整理今天的进展</string>
     <string name="chat_bg_preview_ai">已整理完毕，搭配壁纸时文字、公式和代码块依然清晰可读。</string>
+
+    <!-- 三期 3B：实时底部任务清单与工作过程归档 -->
+    <string name="tool_update_task_list">更新任务清单</string>
+    <string name="task_list_progress_running">%1$d/%2$d · 正在：%3$s</string>
+    <string name="task_list_progress_completed">%1$d/%2$d · 全部完成</string>
+    <string name="task_list_progress_paused">%1$d/%2$d · %3$s</string>
+    <string name="task_list_archived_summary">任务清单 · %1$d/%2$d</string>
+    <string name="task_list_expand">展开任务清单</string>
+    <string name="task_list_collapse">收起任务清单</string>
 </resources>

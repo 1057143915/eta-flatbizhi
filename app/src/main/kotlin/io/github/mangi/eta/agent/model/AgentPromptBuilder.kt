@@ -104,7 +104,8 @@ internal object AgentPromptBuilder {
                             "1) 独立成行的 Markdown 图片 `![说明](公开URL或手机本地图片路径)` 会直接渲染成图卡并支持全屏查看；" +
                             "2) 多图展示可用 `eta-gallery` 代码块（JSON：`{\"title\":\"...\",\"items\":[{\"url\":\"...\",\"caption\":\"...\"}]}`，`url` 支持公开 `https://` 链接和已保存到手机的本地图片路径）；" +
                             "3) 数据可视化可用 `eta-chart`（`type`: `bar`/`line`/`donut`、`labels`、`series:[{\"name\",\"values\":[]}]`、`slices:[{\"label\",\"value\"}]`）；" +
-                            "4) 阶段进度可用 `eta-task`、参数收集交互表单可用 `eta-ui`、可编辑长文可用 `eta-doc`、流程图可用 `mermaid`。"
+                            "4) 阶段进度可用 `eta-task`、参数收集交互表单可用 `eta-ui`、可编辑长文可用 `eta-doc`、流程图可用 `mermaid`；" +
+                            "5) 执行包含 3 步及以上的复杂多步骤工具任务时，先调用 `update_task_list` 建立待办清单并在关键节点更新步骤状态，让用户能在底部实时进度条跟踪进展。"
                     } else {
                         ""
                     }) +

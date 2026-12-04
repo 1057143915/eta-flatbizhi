@@ -7,6 +7,8 @@ import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
 import io.github.mangi.eta.agent.subagent.SubagentProfile
+import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
+import io.github.mangi.eta.agent.tasklist.TaskListSnapshot
 import io.github.mangi.eta.core.AppStrings
 import java.net.URI
 import java.util.Locale
@@ -99,6 +101,7 @@ internal class AgentTraceFormatter {
             "open_system_panel" -> AppStrings.get(R.string.trace_arg_open_system_panel, "打开系统面板")
             "read_image" -> AppStrings.get(R.string.trace_arg_read_image, "查看图片")
             ImageGenToolCatalog.TOOL_NAME -> summarizeImageGenArguments(toolCall.argumentsJson)
+            AgentTaskListToolCatalog.TOOL_NAME -> summarizeTaskListArguments(toolCall.argumentsJson)
             AgentSubagentToolCatalog.TOOL_NAME -> summarizeSubagentArguments(toolCall.argumentsJson)
             AgentSubagentToolCatalog.PROFILE_TOOL_NAME -> summarizeSubagentProfileArguments(toolCall.argumentsJson)
             AgentConversationToolCatalog.READ_HISTORY ->
@@ -141,6 +144,8 @@ internal class AgentTraceFormatter {
             SubagentActivitySnapshot.initialFromArguments(toolCall.argumentsJson)?.encodeForWire()
         } else if (toolCall.name == ImageGenToolCatalog.TOOL_NAME) {
             GeneratedImageActivityPayload.initialFromArguments(toolCall.argumentsJson)?.encode()
+        } else if (toolCall.name == AgentTaskListToolCatalog.TOOL_NAME) {
+            TaskListSnapshot.fromArgumentsJson(toolCall.argumentsJson)?.encode()
         } else if (toolCall.name in AgentTerminalToolCatalog.names || toolCall.name == "run_command") {
             runCatching {
                 JSONObject(toolCall.argumentsJson)
@@ -402,6 +407,7 @@ internal class AgentTraceFormatter {
                 }
             }
             AgentSubagentToolCatalog.TOOL_NAME -> json?.let(::summarizeSubagentResult) ?: done
+            AgentTaskListToolCatalog.TOOL_NAME -> json?.let(::summarizeTaskListResult) ?: done
             AgentSubagentToolCatalog.PROFILE_TOOL_NAME -> json?.let(::summarizeSubagentProfileResult) ?: done
             AgentConversationToolCatalog.READ_HISTORY ->
                 AppStrings.get(R.string.trace_res_history_read, "已读取历史分页")
@@ -491,6 +497,27 @@ internal class AgentTraceFormatter {
             reason?.let(::add)
             code?.let { add("code=$it") }
         }.joinToString(" · ")
+    }
+
+    private fun summarizeTaskListArguments(argumentsJson: String): String {
+        val base = AppStrings.get(R.string.tool_update_task_list, "更新任务清单")
+        val snap = TaskListSnapshot.fromArgumentsJson(argumentsJson) ?: return base
+        return if (snap.title.isNullOrBlank()) {
+            "$base · ${snap.completedCount}/${snap.totalCount}"
+        } else {
+            "$base · ${snap.title} (${snap.completedCount}/${snap.totalCount})"
+        }
+    }
+
+    private fun summarizeTaskListResult(json: JSONObject): String {
+        val completed = json.optInt("completed", 0)
+        val total = json.optInt("total", 0)
+        val current = json.optString("current").trim()
+        return when {
+            total <= 0 -> AppStrings.get(R.string.trace_res_done, "完成")
+            current.isNotEmpty() -> "$completed/$total · $current"
+            else -> "$completed/$total"
+        }
     }
 
     private fun summarizeSubagentArguments(argumentsJson: String): String = runCatching {
