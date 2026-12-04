@@ -65,6 +65,7 @@ android {
 
     buildTypes {
         debug {
+            applicationIdSuffix = ".dev"
             // 版本名带构建类型标记，设置页与 APK 文件名据此区分 Debug 包
             versionNameSuffix = "-debug" + buildMetadataSuffix
             isMinifyEnabled = false
