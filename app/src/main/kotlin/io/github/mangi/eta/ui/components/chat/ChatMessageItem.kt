@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -101,6 +102,7 @@ import io.github.mangi.eta.ui.markdown.StaticMarkdown
 import io.github.mangi.eta.ui.markdown.StreamingMarkdown
 import io.github.mangi.eta.ui.markdown.StreamingMarkdownState
 import io.github.mangi.eta.ui.markdown.THINKING_LINE_HEIGHT_SP
+import io.github.mangi.eta.ui.markdown.rich.LocalMarkdownMessageId
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.RunTraceMessageUi
@@ -898,23 +900,27 @@ private fun AgentMessageBlock(
                 )
             }
             streamingState != null && !revealComplete -> {
-                StreamingMarkdown(
-                    state = streamingState,
-                    content = message.content,
-                    isStreaming = message.isStreaming,
-                    tone = MarkdownTone.Answer,
-                    onRevealCompleteChange = { streamingRevealComplete = it },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            message.renderMarkdown -> {
-                SelectionContainer {
-                    StaticMarkdown(
+                CompositionLocalProvider(LocalMarkdownMessageId provides message.id) {
+                    StreamingMarkdown(
+                        state = streamingState,
                         content = message.content,
+                        isStreaming = message.isStreaming,
                         tone = MarkdownTone.Answer,
-                        parsed = completedDocument,
+                        onRevealCompleteChange = { streamingRevealComplete = it },
                         modifier = Modifier.fillMaxWidth(),
                     )
+                }
+            }
+            message.renderMarkdown -> {
+                CompositionLocalProvider(LocalMarkdownMessageId provides message.id) {
+                    SelectionContainer {
+                        StaticMarkdown(
+                            content = message.content,
+                            tone = MarkdownTone.Answer,
+                            parsed = completedDocument,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
             message.content.isNotBlank() -> {

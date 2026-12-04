@@ -8,8 +8,6 @@ import kotlinx.serialization.Serializable
 
 /**
  * 富 Markdown 扩展块的统一数据契约（不可变、可序列化）。
- *
- * 二期规划预留：`eta-ui`（声明式交互表单控件）、`eta-doc`（可编辑写作文档卡）。
  */
 
 internal enum class MermaidDiagramKind {
@@ -156,3 +154,72 @@ internal data class CodeHighlightPalette(
 @Composable
 internal fun rememberCodeHighlightPalette(isDark: Boolean): CodeHighlightPalette =
     remember(isDark) { CodeHighlightPalette.forTheme(isDark) }
+
+// ── 二期扩展：声明式交互表单（eta-ui）与可编辑写作文档（eta-doc） ────────
+
+@Serializable
+internal enum class UiControlKind {
+    Radio,
+    Checkbox,
+    Segmented,
+    Slider,
+    TextInput,
+}
+
+@Immutable
+@Serializable
+internal data class UiOptionSpec(
+    val value: String,
+    val label: String,
+    val description: String? = null,
+)
+
+@Immutable
+@Serializable
+internal data class UiControlSpec(
+    val id: String,
+    val kind: UiControlKind,
+    val label: String,
+    val description: String? = null,
+    val required: Boolean = false,
+    val options: List<UiOptionSpec> = emptyList(),
+    val defaultValue: String? = null,
+    val defaultValues: List<String> = emptyList(),
+    val min: Float = 0f,
+    val max: Float = 100f,
+    val step: Float = 1f,
+    val unit: String? = null,
+    val placeholder: String? = null,
+    val multiline: Boolean = false,
+)
+
+@Immutable
+@Serializable
+internal data class InteractiveUiSpec(
+    val id: String? = null,
+    val title: String? = null,
+    val description: String? = null,
+    val submitLabel: String? = null,
+    val controls: List<UiControlSpec>,
+)
+
+@Serializable
+internal enum class DocumentBlockKind {
+    Article,
+    Email,
+    Outline,
+    Notes,
+    CodeDoc,
+    Generic,
+}
+
+@Immutable
+@Serializable
+internal data class DocumentBlockSpec(
+    val id: String? = null,
+    val title: String,
+    val kind: DocumentBlockKind = DocumentBlockKind.Generic,
+    val content: String,
+    val summary: String? = null,
+    val editable: Boolean = true,
+)

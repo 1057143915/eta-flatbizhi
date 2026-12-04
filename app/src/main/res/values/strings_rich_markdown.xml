@@ -24,4 +24,33 @@
     <string name="rich_task_status_completed">Completed</string>
     <string name="rich_task_status_failed">Failed</string>
     <string name="rich_placeholder_generating">Preparing %1$s...</string>
+
+    <!-- 二期：声明式交互表单（eta-ui） -->
+    <string name="rich_ui_submit_send">Submit &amp; Send</string>
+    <string name="rich_ui_fill_input">Fill input</string>
+    <string name="rich_ui_reset">Reset</string>
+    <string name="rich_ui_submitted_badge">Submitted</string>
+    <string name="rich_ui_reedit">Edit again</string>
+    <string name="rich_ui_required_hint">Please complete all required fields</string>
+    <string name="rich_ui_input_placeholder">Enter text...</string>
+    <string name="rich_ui_selected_count">%1$d selected</string>
+
+    <!-- 二期：写作文档卡片与全屏编辑器（eta-doc） -->
+    <string name="rich_doc_close">Close editor</string>
+    <string name="rich_doc_undo">Undo</string>
+    <string name="rich_doc_redo">Redo</string>
+    <string name="rich_doc_mode_read">Read mode</string>
+    <string name="rich_doc_mode_edit">Edit mode</string>
+    <string name="rich_doc_char_count">%1$d chars</string>
+    <string name="rich_doc_edited_badge">Edited</string>
+    <string name="rich_doc_restore_original">Restore</string>
+    <string name="rich_doc_send_to_ai">Polish with AI</string>
+    <string name="rich_doc_open_edit">Edit</string>
+    <string name="rich_doc_open_read">View</string>
+    <string name="rich_doc_kind_article">Article</string>
+    <string name="rich_doc_kind_email">Email</string>
+    <string name="rich_doc_kind_outline">Outline</string>
+    <string name="rich_doc_kind_notes">Notes</string>
+    <string name="rich_doc_kind_codedoc">Spec</string>
+    <string name="rich_doc_kind_generic">Document</string>
 </resources>

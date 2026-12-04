@@ -75,8 +75,10 @@ import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.StatusWarning
 import io.github.mangi.eta.ui.markdown.rich.ChartKind
 import io.github.mangi.eta.ui.markdown.rich.EtaBarChart
+import io.github.mangi.eta.ui.markdown.rich.EtaDocumentCard
 import io.github.mangi.eta.ui.markdown.rich.EtaDonutChart
 import io.github.mangi.eta.ui.markdown.rich.EtaImageGridCard
+import io.github.mangi.eta.ui.markdown.rich.EtaInteractiveUiCard
 import io.github.mangi.eta.ui.markdown.rich.EtaLineChart
 import io.github.mangi.eta.ui.markdown.rich.EtaTaskStatusCard
 import io.github.mangi.eta.ui.markdown.rich.MermaidPreviewCard
@@ -257,6 +259,20 @@ private fun MarkdownBlockView(block: MarkdownBlock, scope: MarkdownRenderScope) 
         }
         is MarkdownRichPlaceholder -> DisableSelection {
             MarkdownRichPlaceholderCard(block = block, style = scope.style)
+        }
+        is MarkdownInteractiveUi -> DisableSelection {
+            EtaInteractiveUiCard(
+                spec = block.spec,
+                blockOffset = block.offset,
+                style = scope.style,
+            )
+        }
+        is MarkdownDocumentCard -> DisableSelection {
+            EtaDocumentCard(
+                spec = block.spec,
+                blockOffset = block.offset,
+                style = scope.style,
+            )
         }
     }
 }

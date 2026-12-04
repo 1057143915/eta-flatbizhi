@@ -188,6 +188,12 @@ private class BlockConverter(
                 "eta-task", "eta-status" -> RichBlockParser.parseTaskStatus(rawBody)?.let {
                     return MarkdownTaskCard(node.startOffset, it)
                 }
+                "eta-ui", "eta-form" -> RichBlockParser.parseInteractiveUi(rawBody)?.let {
+                    return MarkdownInteractiveUi(node.startOffset, it)
+                }
+                "eta-doc", "eta-writing", "eta-document" -> RichBlockParser.parseDocumentBlock(rawBody)?.let {
+                    return MarkdownDocumentCard(node.startOffset, it)
+                }
             }
         }
 
@@ -394,6 +400,8 @@ internal fun List<MarkdownBlock>.revealKeys(): Set<RevealBlockKey> = buildSet {
             is MarkdownImageGrid,
             is MarkdownTaskCard,
             is MarkdownRichPlaceholder,
+            is MarkdownInteractiveUi,
+            is MarkdownDocumentCard,
             -> Unit
         }
     }
@@ -416,6 +424,8 @@ private fun List<MarkdownBlock>.firstRevealKey(): RevealBlockKey? = asSequence()
             is MarkdownImageGrid,
             is MarkdownTaskCard,
             is MarkdownRichPlaceholder,
+            is MarkdownInteractiveUi,
+            is MarkdownDocumentCard,
             -> null
         }
     }

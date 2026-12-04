@@ -3,7 +3,9 @@ package io.github.mangi.eta.ui.markdown
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.text.AnnotatedString
 import io.github.mangi.eta.ui.markdown.rich.ChartBlockSpec
+import io.github.mangi.eta.ui.markdown.rich.DocumentBlockSpec
 import io.github.mangi.eta.ui.markdown.rich.ImageGridSpec
+import io.github.mangi.eta.ui.markdown.rich.InteractiveUiSpec
 import io.github.mangi.eta.ui.markdown.rich.MermaidBlockSpec
 import io.github.mangi.eta.ui.markdown.rich.TaskStatusSpec
 import io.ratex.DisplayList
@@ -159,4 +161,14 @@ internal data class MarkdownRichPlaceholder(
     override val offset: Int,
     val kindLabel: String,
     val rawPreview: String,
+) : MarkdownBlock
+
+internal data class MarkdownInteractiveUi(
+    override val offset: Int,
+    val spec: InteractiveUiSpec,
+) : MarkdownBlock
+
+internal data class MarkdownDocumentCard(
+    override val offset: Int,
+    val spec: DocumentBlockSpec,
 ) : MarkdownBlock
