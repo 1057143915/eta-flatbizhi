@@ -23,6 +23,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.mangi.eta.data.model.ChatBackgroundType
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 
 /**
  * 极简扁平圆形操作钮：纯色底 + 轻柔弥散阴影 + 0.5dp 淡描边，
@@ -70,7 +72,7 @@ internal fun FlatCircleIconButton(
 }
 
 /**
- * 极简顶栏背景容器：纯色不透明底 + 底部极细分割线，避免半透明渐隐在长截屏拼接时产生重影。
+ * 极简顶栏背景容器：默认无壁纸时为纯色不透明无缝顶栏（无黑线、长截屏零重影），启用自定义背景时透出底层壁纸。
  */
 @Composable
 internal fun FlatTopBarContainer(
@@ -78,20 +80,13 @@ internal fun FlatTopBarContainer(
     palette: FlatChatPalette = rememberFlatChatPalette(),
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val hasCustomBg = LocalAppearanceSettings.current.chatBackground.type != ChatBackgroundType.NONE
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(palette.pageBackground),
-    ) {
-        content()
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(0.5.dp)
-                .background(palette.borderSubtle.copy(alpha = 0.6f)),
-        )
-    }
+            .then(if (hasCustomBg) Modifier else Modifier.background(palette.pageBackground)),
+        content = content,
+    )
 }
 
 /**

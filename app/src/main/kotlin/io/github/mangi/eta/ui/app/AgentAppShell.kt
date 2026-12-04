@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -33,11 +34,13 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.data.model.ChatBackgroundType
 import io.github.mangi.eta.data.model.TtsProvider
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
 import io.github.mangi.eta.ui.components.AdaptiveTopAppBar
 import io.github.mangi.eta.ui.components.AgentTopBarChatHeader
 import io.github.mangi.eta.ui.components.ChatImagePreviewHost
+import io.github.mangi.eta.ui.components.chat.shell.ChatBackgroundLayer
 import io.github.mangi.eta.ui.components.pane.ConversationSidePaneScaffold
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
 import io.github.mangi.eta.ui.components.RoleplayChatUi
@@ -131,17 +134,26 @@ internal fun AgentAppShell(
 ) {
     val pageContent: @Composable () -> Unit = {
         val shellMode = LocalChatShellMode.current
+        val chatBg = LocalAppearanceSettings.current.chatBackground
         val useFlatHomeShell = currentRoute is AppRoute.Home && shellMode == ChatShellMode.FlatMinimal
+        val hasCustomHomeBg = useFlatHomeShell && chatBg.type != ChatBackgroundType.NONE
         // 首页顶栏高度固定，不参与折叠；未绑定顶栏的滚动行为会吞掉聊天列表的单向滑动。
         val scrollBehavior = if (currentRoute is AppRoute.Home) null else MiuixScrollBehavior()
         val pageBackdrop = if (useFlatHomeShell) null else rememberGlassBackdrop()
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = if (useFlatHomeShell) {
-                rememberFlatChatPalette().pageBackground
-            } else {
-                MiuixTheme.colorScheme.background
-            },
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (hasCustomHomeBg) {
+                ChatBackgroundLayer(
+                    settings = chatBg,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = when {
+                    hasCustomHomeBg -> Color.Transparent
+                    useFlatHomeShell -> rememberFlatChatPalette().pageBackground
+                    else -> MiuixTheme.colorScheme.background
+                },
             contentWindowInsets = WindowInsets.safeDrawing.only(
                 WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
             ),
@@ -180,6 +192,7 @@ internal fun AgentAppShell(
                     content(padding)
                 }
             }
+        }
         }
     }
 

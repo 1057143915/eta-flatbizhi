@@ -96,6 +96,9 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.agent.model.AgentFileReferencePromptCodec
 import io.github.mangi.eta.agent.overlay.toolDisplayName
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
+import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardBorder
+import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardSurface
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
 import io.github.mangi.eta.ui.markdown.MarkdownTone
 import io.github.mangi.eta.ui.markdown.StaticMarkdown
@@ -555,16 +558,20 @@ private fun UserMessageBubble(
                 }
                 if (hasTextBubble) {
                     val bubbleShape = if (assistantOverlay) OverlayUserBubbleShape else UserBubbleShape
+                    val chatBg = LocalAppearanceSettings.current.chatBackground
+                    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+                    val bgCardSurface = if (assistantOverlay) null else resolveChatMessageCardSurface(chatBg, isDark)
+                    val bgColor = when {
+                        assistantOverlay -> overlayBubbleColor
+                        bgCardSurface != null -> if (isDark) Color(0xFF282B33).copy(alpha = bgCardSurface.alpha) else Color(0xFFF0F2F6).copy(alpha = bgCardSurface.alpha)
+                        else -> MiuixTheme.colorScheme.surfaceContainerHigh
+                    }
                     Column(
                         modifier = Modifier
                             .widthIn(max = 316.dp)
                             .clip(bubbleShape)
                             .background(
-                                color = if (assistantOverlay) {
-                                    overlayBubbleColor
-                                } else {
-                                    MiuixTheme.colorScheme.surfaceContainerHigh
-                                },
+                                color = bgColor,
                                 shape = bubbleShape,
                             )
                             .then(
@@ -572,6 +579,12 @@ private fun UserMessageBubble(
                                     Modifier.border(
                                         width = 1.dp,
                                         color = MiuixTheme.colorScheme.primary,
+                                        shape = bubbleShape,
+                                    )
+                                } else if (bgCardSurface != null) {
+                                    Modifier.border(
+                                        width = 0.5.dp,
+                                        color = resolveChatMessageCardBorder(chatBg, isDark),
                                         shape = bubbleShape,
                                     )
                                 } else {
@@ -922,15 +935,32 @@ private fun AgentMessageBlock(
         }
     }
 
-    Column(
-        modifier = modifier
+    val chatBg = LocalAppearanceSettings.current.chatBackground
+    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+    val cardSurface = if (assistantOverlay) null else resolveChatMessageCardSurface(chatBg, isDark)
+    val cardBorder = if (assistantOverlay) Color.Transparent else resolveChatMessageCardBorder(chatBg, isDark)
+    val blockModifier = if (cardSurface != null) {
+        val cardShape = RoundedCornerShape(18.dp)
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .clip(cardShape)
+            .background(cardSurface, cardShape)
+            .border(0.5.dp, cardBorder, cardShape)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    } else {
+        modifier
             .fillMaxWidth()
             .padding(
                 start = if (assistantOverlay) 16.dp else 20.dp,
                 end = if (assistantOverlay) 16.dp else 20.dp,
                 top = 4.dp,
                 bottom = 6.dp,
-            ),
+            )
+    }
+
+    Column(
+        modifier = blockModifier,
     ) {
         when {
             message.content.isBlank() && message.isStreaming -> {

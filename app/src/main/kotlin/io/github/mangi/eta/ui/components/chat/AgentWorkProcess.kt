@@ -18,6 +18,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,6 +67,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.overlay.toolDisplayName
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
+import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardBorder
+import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardSurface
 import io.github.mangi.eta.ui.markdown.StreamingMarkdownState
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.ThinkingMessageUi
@@ -111,10 +115,27 @@ internal fun AgentWorkProcess(
     // 条目插入落在同一帧，不经 LaunchedEffect 晚一帧收起。语音浮层空间有限，自动模式不展开。
     val bodyVisible = manualExpanded ?: (active && !assistantOverlay)
 
-    Column(
-        modifier = modifier
+    val chatBg = LocalAppearanceSettings.current.chatBackground
+    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+    val cardSurface = if (assistantOverlay) null else resolveChatMessageCardSurface(chatBg, isDark)
+    val cardBorder = if (assistantOverlay) Color.Transparent else resolveChatMessageCardBorder(chatBg, isDark)
+    val cardShape = RoundedCornerShape(16.dp)
+    val containerModifier = if (cardSurface != null) {
+        modifier
             .fillMaxWidth()
-            .padding(horizontal = if (assistantOverlay) 16.dp else 20.dp, vertical = 2.dp),
+            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .clip(cardShape)
+            .background(cardSurface, cardShape)
+            .border(0.5.dp, cardBorder, cardShape)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    } else {
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = if (assistantOverlay) 16.dp else 20.dp, vertical = 2.dp)
+    }
+
+    Column(
+        modifier = containerModifier,
     ) {
         AgentWorkHeader(
             messages = messages,

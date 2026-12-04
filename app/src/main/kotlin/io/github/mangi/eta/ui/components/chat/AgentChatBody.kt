@@ -79,8 +79,10 @@ import androidx.compose.ui.util.fastCoerceIn
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.browser.BrowserSessionSnapshot
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
+import io.github.mangi.eta.data.model.ChatBackgroundType
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.ConversationBranchBoundary
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.state.AgentConversationRevisionReducer
 import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
 import io.github.mangi.eta.ui.components.chat.shell.FlatScrollToBottomButton
@@ -1138,6 +1140,8 @@ private fun AgentChatBottomBar(
 ) {
     val flatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
     val flatPalette = if (flatShell) rememberFlatChatPalette() else null
+    val hasCustomBg = flatShell &&
+        LocalAppearanceSettings.current.chatBackground.type != ChatBackgroundType.NONE
     val surface = flatPalette?.pageBackground ?: MiuixTheme.colorScheme.surface
     val bottomBarInsets = rememberFloatingBottomBarInsets(
         baseInsets = WindowInsets.navigationBars,
@@ -1149,17 +1153,11 @@ private fun AgentChatBottomBar(
             .then(if (imeAvoidanceEnabled) Modifier.imePadding() else Modifier),
     ) {
         if (flatShell && flatPalette != null) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(surface),
-            ) {
+            if (!hasCustomBg) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(0.5.dp)
-                        .background(flatPalette.borderSubtle.copy(alpha = 0.6f)),
+                        .matchParentSize()
+                        .background(surface),
                 )
             }
         } else {

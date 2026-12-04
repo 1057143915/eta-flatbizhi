@@ -55,4 +55,23 @@
     <string name="rich_doc_kind_generic">Document</string>
     <string name="rich_image_tap_retry">Tap to retry</string>
     <string name="rich_doc_copy">Copy text</string>
+
+    <!-- 三期 3A：聊天自定义背景与消息材质 -->
+    <string name="appearance_group_chat_background">Chat Background</string>
+    <string name="chat_bg_preset_mist_blue">Mist Blue</string>
+    <string name="chat_bg_preset_twilight_violet">Twilight Violet</string>
+    <string name="chat_bg_preset_warm_sand">Warm Sand</string>
+    <string name="chat_bg_preset_celadon_fog">Celadon Fog</string>
+    <string name="chat_bg_preset_deep_nebula">Deep Nebula</string>
+    <string name="chat_bg_none">Default Solid</string>
+    <string name="chat_bg_pick_album">Choose from album</string>
+    <string name="chat_bg_reset_default">Reset to default background</string>
+    <string name="chat_bg_blur_label">Background blur</string>
+    <string name="chat_bg_dim_label">Background dim</string>
+    <string name="chat_bg_card_alpha_label">Message card opacity</string>
+    <string name="chat_bg_surface_style_label">Message surface</string>
+    <string name="chat_bg_surface_solid">Solid card</string>
+    <string name="chat_bg_surface_translucent">Translucent card</string>
+    <string name="chat_bg_preview_user">Summarize today\'s progress</string>
+    <string name="chat_bg_preview_ai">All tasks are on track and readable over wallpaper.</string>
 </resources>
