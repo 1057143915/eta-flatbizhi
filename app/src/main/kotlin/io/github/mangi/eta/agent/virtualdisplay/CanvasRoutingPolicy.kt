@@ -1,6 +1,7 @@
 package io.github.mangi.eta.agent.virtualdisplay
 
 import android.view.Display
+import io.github.mangi.eta.BuildConfig
 import java.util.Locale
 
 /**
@@ -206,7 +207,10 @@ internal object CanvasRoutingPolicy {
         if (requested == RequestedDisplay.MAIN) return CanvasLaunchPlan(CanvasTarget.MAIN_DISPLAY, "requested_main")
         val normalizedTarget = targetPackage?.trim().orEmpty()
         if (normalizedTarget.isNotEmpty()) {
-            if (normalizedTarget == ownPackage || normalizedTarget in MAIN_DISPLAY_ONLY_PACKAGES) {
+            if (normalizedTarget == ownPackage ||
+                normalizedTarget == BuildConfig.APPLICATION_ID ||
+                normalizedTarget in MAIN_DISPLAY_ONLY_PACKAGES
+            ) {
                 return CanvasLaunchPlan(CanvasTarget.MAIN_DISPLAY, "main_only_package")
             }
             // 同包名应用正处于物理主屏前台：若在虚拟屏启动，Android 会将该 Task 从主屏抽走，直接破坏用户当前视线。

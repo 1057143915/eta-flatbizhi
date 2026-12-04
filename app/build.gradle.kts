@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -5,16 +7,51 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-val releaseStoreFile = System.getenv("ETA_RELEASE_STORE_FILE")
-val releaseStorePassword = System.getenv("ETA_RELEASE_STORE_PASSWORD")
-val releaseKeyAlias = System.getenv("ETA_RELEASE_KEY_ALIAS")
-val releaseKeyPassword = System.getenv("ETA_RELEASE_KEY_PASSWORD")
-val hasReleaseSigning = listOf(
-    releaseStoreFile,
-    releaseStorePassword,
-    releaseKeyAlias,
-    releaseKeyPassword
-).all { !it.isNullOrBlank() }
+val localKeystoreFile = rootProject.file("keystore.properties")
+val localKeystoreProps = Properties().apply {
+    if (localKeystoreFile.isFile) {
+        localKeystoreFile.inputStream().use { load(it) }
+    }
+}
+
+val envReleaseStoreFile = System.getenv("ETA_RELEASE_STORE_FILE")?.takeIf { it.isNotBlank() }
+val envReleaseStorePassword = System.getenv("ETA_RELEASE_STORE_PASSWORD")?.takeIf { it.isNotBlank() }
+val envReleaseKeyAlias = System.getenv("ETA_RELEASE_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+val envReleaseKeyPassword = System.getenv("ETA_RELEASE_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+val hasEnvReleaseSigning = listOf(
+    envReleaseStoreFile,
+    envReleaseStorePassword,
+    envReleaseKeyAlias,
+    envReleaseKeyPassword
+).all { it != null }
+
+val resolvedReleaseStoreFile = if (hasEnvReleaseSigning) {
+    file(requireNotNull(envReleaseStoreFile))
+} else {
+    localKeystoreProps.getProperty("storeFile")
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+        ?.let { rootProject.file(it) }
+}
+val releaseStorePassword = if (hasEnvReleaseSigning) {
+    envReleaseStorePassword
+} else {
+    localKeystoreProps.getProperty("storePassword")?.takeIf { it.isNotBlank() }
+}
+val releaseKeyAlias = if (hasEnvReleaseSigning) {
+    envReleaseKeyAlias
+} else {
+    localKeystoreProps.getProperty("keyAlias")?.trim()?.takeIf { it.isNotBlank() }
+}
+val releaseKeyPassword = if (hasEnvReleaseSigning) {
+    envReleaseKeyPassword
+} else {
+    localKeystoreProps.getProperty("keyPassword")?.takeIf { it.isNotBlank() }
+}
+val hasReleaseSigning = resolvedReleaseStoreFile?.isFile == true &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
 
 java {
     toolchain {
@@ -55,7 +92,7 @@ android {
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
-                storeFile = file(requireNotNull(releaseStoreFile))
+                storeFile = requireNotNull(resolvedReleaseStoreFile)
                 storePassword = releaseStorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
@@ -80,6 +117,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        create("coexist") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".coexist"
+            versionNameSuffix = "-coexist" + buildMetadataSuffix
+            matchingFallbacks += listOf("release")
         }
     }
 
