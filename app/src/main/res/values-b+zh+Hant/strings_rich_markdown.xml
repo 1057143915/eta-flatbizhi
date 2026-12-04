@@ -93,4 +93,13 @@
     <string name="flat_settings_search_empty">找不到相符的設定項目</string>
     <string name="flat_settings_about_menu">關於與說明</string>
     <string name="chat_bg_surface_transparent">無底板</string>
+    <string name="flat_reasoning_depth_title">思考深度</string>
+    <string name="flat_reasoning_short_off">不思考</string>
+    <string name="flat_reasoning_short_default">思考</string>
+    <string name="flat_reasoning_short_minimal">極低</string>
+    <string name="flat_reasoning_short_low">低</string>
+    <string name="flat_reasoning_short_medium">中</string>
+    <string name="flat_reasoning_short_high">高</string>
+    <string name="flat_reasoning_short_xhigh">超高</string>
+    <string name="flat_reasoning_short_max">最高</string>
 </resources>

@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.ChatBackgroundType
+import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
 import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
@@ -121,6 +124,9 @@ internal fun AgentTopBarChatHeader(
     onModelSelected: (String) -> Unit,
     onOpenCharacter: () -> Unit,
     modifier: Modifier = Modifier,
+    reasoningEffort: ReasoningEffort = ReasoningEffort.DEFAULT,
+    availableReasoningEfforts: List<ReasoningEffort> = emptyList(),
+    onReasoningEffortChange: (ReasoningEffort) -> Unit = {},
 ) {
     var showPopup by remember { mutableStateOf(false) }
     var showSheet by remember { mutableStateOf(false) }
@@ -136,7 +142,13 @@ internal fun AgentTopBarChatHeader(
     }
 
     val currentModel = selected?.displayName ?: stringResource(R.string.model_not_selected)
-    val switchModelDescription = stringResource(R.string.model_switch_current, currentModel)
+    val showReasoningControl = availableReasoningEfforts.size > 1
+    val displayModelWithEffort = if (showReasoningControl) {
+        "$currentModel · ${reasoningEffort.shortLabel()}"
+    } else {
+        currentModel
+    }
+    val switchModelDescription = stringResource(R.string.model_switch_current, displayModelWithEffort)
     val popupAnchor = rememberGlassPopupAnchor()
     val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
     val ink = MiuixTheme.colorScheme.onSurface.copy(alpha = 1f)
@@ -244,7 +256,7 @@ internal fun AgentTopBarChatHeader(
                         )
                         ModelSubtitleRow(
                             selected = selected,
-                            modelName = currentModel,
+                            modelName = displayModelWithEffort,
                             textColor = subtitleColor,
                             chevronColor = chevronColor,
                             showChevron = enabled,
@@ -290,7 +302,7 @@ internal fun AgentTopBarChatHeader(
                     )
                     ModelSubtitleRow(
                         selected = selected,
-                        modelName = currentModel,
+                        modelName = displayModelWithEffort,
                         textColor = subtitleColor,
                         chevronColor = chevronColor,
                         showChevron = enabled,
@@ -345,7 +357,7 @@ internal fun AgentTopBarChatHeader(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = currentModel,
+                        text = displayModelWithEffort,
                         style = MiuixTheme.textStyles.body2.copy(
                             fontSize = 14.sp,
                             lineHeight = 18.sp,
@@ -354,7 +366,7 @@ internal fun AgentTopBarChatHeader(
                         color = MiuixTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 180.dp),
+                        modifier = Modifier.widthIn(max = 212.dp),
                     )
                     if (enabled) {
                         Spacer(modifier = Modifier.width(2.dp))
@@ -384,9 +396,9 @@ internal fun AgentTopBarChatHeader(
                 anchor = popupAnchor,
                 backdrop = overlayBackdrop,
                 sizing = GlassPopupSizing(
-                    minWidth = ModelPopupWidth,
-                    maxWidth = 300.dp,
-                    maxHeight = 380.dp,
+                    minWidth = if (showReasoningControl) 288.dp else ModelPopupWidth,
+                    maxWidth = 320.dp,
+                    maxHeight = 420.dp,
                 ),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 anchorContent = {
@@ -407,7 +419,7 @@ internal fun AgentTopBarChatHeader(
                                 )
                                 ModelSubtitleRow(
                                     selected = selected,
-                                    modelName = currentModel,
+                                    modelName = displayModelWithEffort,
                                     textColor = subtitleColor,
                                     chevronColor = chevronColor,
                                     showChevron = enabled,
@@ -432,7 +444,7 @@ internal fun AgentTopBarChatHeader(
                                 )
                                 ModelSubtitleRow(
                                     selected = selected,
-                                    modelName = currentModel,
+                                    modelName = displayModelWithEffort,
                                     textColor = subtitleColor,
                                     chevronColor = chevronColor,
                                     showChevron = enabled,
@@ -453,7 +465,7 @@ internal fun AgentTopBarChatHeader(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = currentModel,
+                                    text = displayModelWithEffort,
                                     style = MiuixTheme.textStyles.body2.copy(
                                         fontSize = 14.sp,
                                         lineHeight = 18.sp,
@@ -462,7 +474,7 @@ internal fun AgentTopBarChatHeader(
                                     color = MiuixTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 180.dp),
+                                    modifier = Modifier.widthIn(max = 212.dp),
                                 )
                                 if (enabled) {
                                     Spacer(modifier = Modifier.width(2.dp))
@@ -497,6 +509,24 @@ internal fun AgentTopBarChatHeader(
                         )
                     }
                 }
+                if (showReasoningControl) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(
+                            horizontal = GlassPopupDefaults.DividerPaddingHorizontal,
+                            vertical = GlassPopupDefaults.DividerPaddingVertical,
+                        ),
+                        thickness = GlassPopupDefaults.DividerThickness,
+                    )
+                    ReasoningDepthBar(
+                        effort = reasoningEffort,
+                        options = availableReasoningEfforts,
+                        enabled = enabled,
+                        onSelect = onReasoningEffortChange,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
             }
         }
 
@@ -511,6 +541,9 @@ internal fun AgentTopBarChatHeader(
             key(sheetSession) {
                 ModelSheetContent(
                     state = state,
+                    reasoningEffort = reasoningEffort,
+                    availableReasoningEfforts = availableReasoningEfforts,
+                    onReasoningEffortChange = onReasoningEffortChange,
                     onModelSelected = { modelId ->
                         showSheet = false
                         onModelSelected(modelId)
@@ -665,12 +698,18 @@ private sealed interface ModelSheetEntry {
 @Composable
 private fun ModelSheetContent(
     state: AgentModelPickerUiState,
+    reasoningEffort: ReasoningEffort? = null,
+    availableReasoningEfforts: List<ReasoningEffort> = emptyList(),
+    onReasoningEffortChange: (ReasoningEffort) -> Unit = {},
     onModelSelected: (String) -> Unit,
 ) {
     ModelPickerSheetContent(
         pickerState = state,
         selectedModelId = state.selectedModel?.id,
         followOption = null,
+        reasoningEffort = reasoningEffort,
+        availableReasoningEfforts = availableReasoningEfforts,
+        onReasoningEffortChange = onReasoningEffortChange,
         onSelectModel = { modelId ->
             if (modelId != null) onModelSelected(modelId)
         },
@@ -683,6 +722,9 @@ internal fun ModelPickerSheetContent(
     selectedModelId: String?,
     followOption: ModelPickerFollowOption?,
     onSelectModel: (String?) -> Unit,
+    reasoningEffort: ReasoningEffort? = null,
+    availableReasoningEfforts: List<ReasoningEffort> = emptyList(),
+    onReasoningEffortChange: (ReasoningEffort) -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
     var providerFilter by remember { mutableStateOf<String?>(null) }
@@ -809,6 +851,118 @@ internal fun ModelPickerSheetContent(
                         sourceType = entry.model.providerSourceType,
                         selected = entry.model.id == effectiveSelectedId,
                         onClick = { select(entry.model.id) },
+                    )
+                }
+            }
+        }
+        if (reasoningEffort != null && availableReasoningEfforts.size > 1) {
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                thickness = 0.5.dp,
+            )
+            ReasoningDepthBar(
+                effort = reasoningEffort,
+                options = availableReasoningEfforts,
+                enabled = true,
+                onSelect = onReasoningEffortChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ReasoningEffort.shortLabel(): String = when (this) {
+    ReasoningEffort.OFF -> stringResource(R.string.flat_reasoning_short_off)
+    ReasoningEffort.DEFAULT -> stringResource(R.string.flat_reasoning_short_default)
+    ReasoningEffort.MINIMAL -> stringResource(R.string.flat_reasoning_short_minimal)
+    ReasoningEffort.LOW -> stringResource(R.string.flat_reasoning_short_low)
+    ReasoningEffort.MEDIUM -> stringResource(R.string.flat_reasoning_short_medium)
+    ReasoningEffort.HIGH -> stringResource(R.string.flat_reasoning_short_high)
+    ReasoningEffort.XHIGH -> stringResource(R.string.flat_reasoning_short_xhigh)
+    ReasoningEffort.MAX -> stringResource(R.string.flat_reasoning_short_max)
+}
+
+/**
+ * DSH 同款底部思考深度分段条：浅灰轨道 + 白色高对比选中胶囊，点选即时切换。
+ */
+@Composable
+private fun ReasoningDepthBar(
+    effort: ReasoningEffort,
+    options: List<ReasoningEffort>,
+    enabled: Boolean,
+    onSelect: (ReasoningEffort) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = rememberFlatChatPalette()
+    val trackColor = if (palette.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.055f)
+    val trackShape = RoundedCornerShape(14.dp)
+    val chipShape = RoundedCornerShape(11.dp)
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.flat_reasoning_depth_title),
+            style = MiuixTheme.textStyles.footnote1.copy(
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+            color = palette.textSecondary,
+        )
+        val useScrollable = options.size > 6
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(trackShape)
+                .background(trackColor, trackShape)
+                .then(if (useScrollable) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            options.forEach { option ->
+                val selected = option == effort
+                val chipModifier = if (useScrollable) {
+                    Modifier.widthIn(min = 48.dp)
+                } else {
+                    Modifier.weight(1f)
+                }
+                Box(
+                    modifier = chipModifier
+                        .then(
+                            if (selected) {
+                                Modifier
+                                    .shadow(
+                                        elevation = if (palette.isDark) 1.dp else 2.dp,
+                                        shape = chipShape,
+                                        ambientColor = palette.shadowColor,
+                                        spotColor = palette.shadowColor,
+                                    )
+                                    .clip(chipShape)
+                                    .background(palette.surfaceElevated, chipShape)
+                            } else {
+                                Modifier.clip(chipShape)
+                            },
+                        )
+                        .clickable(enabled = enabled) {
+                            onSelect(option)
+                        }
+                        .padding(horizontal = 6.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = option.shortLabel(),
+                        style = MiuixTheme.textStyles.footnote2.copy(
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                        color = if (selected) palette.textPrimary else palette.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

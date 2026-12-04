@@ -35,6 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.ChatBackgroundType
+import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.model.TtsProvider
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
 import io.github.mangi.eta.ui.components.AdaptiveTopAppBar
@@ -126,6 +127,9 @@ internal fun AgentAppShell(
     homeTitle: String? = null,
     homeCharacter: RoleplayChatUi? = null,
     homeModelPickerState: AgentModelPickerUiState? = null,
+    homeReasoningEffort: ReasoningEffort = ReasoningEffort.DEFAULT,
+    homeAvailableReasoningEfforts: List<ReasoningEffort> = emptyList(),
+    onHomeReasoningEffortChange: (ReasoningEffort) -> Unit = {},
     isHomeStreaming: Boolean = false,
     hasPermissionAttention: Boolean = false,
     onHomeModelSelected: (String) -> Unit = {},
@@ -172,6 +176,9 @@ internal fun AgentAppShell(
                         homeTitle = homeTitle,
                         homeCharacter = homeCharacter,
                         homeModelPickerState = homeModelPickerState,
+                        homeReasoningEffort = homeReasoningEffort,
+                        homeAvailableReasoningEfforts = homeAvailableReasoningEfforts,
+                        onHomeReasoningEffortChange = onHomeReasoningEffortChange,
                         isHomeStreaming = isHomeStreaming,
                         onHomeModelSelected = onHomeModelSelected,
                         onOpenCharacter = onOpenCharacter,
@@ -253,6 +260,9 @@ private fun AgentTopBar(
     homeTitle: String?,
     homeCharacter: RoleplayChatUi?,
     homeModelPickerState: AgentModelPickerUiState?,
+    homeReasoningEffort: ReasoningEffort,
+    homeAvailableReasoningEfforts: List<ReasoningEffort>,
+    onHomeReasoningEffortChange: (ReasoningEffort) -> Unit,
     isHomeStreaming: Boolean,
     onHomeModelSelected: (String) -> Unit,
     onOpenCharacter: () -> Unit,
@@ -271,6 +281,9 @@ private fun AgentTopBar(
                     conversationTitle = homeTitle,
                     character = homeCharacter,
                     state = homeModelPickerState,
+                    reasoningEffort = homeReasoningEffort,
+                    availableReasoningEfforts = homeAvailableReasoningEfforts,
+                    onReasoningEffortChange = onHomeReasoningEffortChange,
                     isStreaming = isHomeStreaming,
                     onModelSelected = onHomeModelSelected,
                     onOpenCharacter = onOpenCharacter,
@@ -290,6 +303,9 @@ private fun AgentTopBar(
                 conversationTitle = homeTitle,
                 character = homeCharacter,
                 state = homeModelPickerState,
+                reasoningEffort = homeReasoningEffort,
+                availableReasoningEfforts = homeAvailableReasoningEfforts,
+                onReasoningEffortChange = onHomeReasoningEffortChange,
                 isStreaming = isHomeStreaming,
                 onModelSelected = onHomeModelSelected,
                 onOpenCharacter = onOpenCharacter,
