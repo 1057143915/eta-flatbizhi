@@ -44,26 +44,35 @@ internal object ChatNetworkImageLoader {
         source.startsWith("http://", ignoreCase = true) ||
             source.startsWith("https://", ignoreCase = true)
 
-    suspend fun loadBitmap(
+    suspend fun ensureCachedFile(
         context: Context,
         url: String,
-        maxDimensionPx: Int = 1600,
         forceRefresh: Boolean = false,
-    ): ImageBitmap? = withContext(Dispatchers.IO) {
+    ): File? = withContext(Dispatchers.IO) {
         if (!isHttpUrl(url)) return@withContext null
         val cacheDir = File(context.applicationContext.cacheDir, CACHE_DIR_NAME).apply { mkdirs() }
         val cacheFile = File(cacheDir, sha256Hex(url))
 
         if (forceRefresh) {
             cacheFile.delete()
-        } else if (cacheFile.isFile && cacheFile.length() > 0L) {
+        } else if (cacheFile.isFile && cacheFile.length() > 0L && isDecodableImage(cacheFile)) {
             cacheFile.setLastModified(System.currentTimeMillis())
-            decodeSampledFile(cacheFile, maxDimensionPx)?.let { return@withContext it }
+            return@withContext cacheFile
+        } else if (cacheFile.exists()) {
             cacheFile.delete()
         }
 
-        val downloaded = downloadToFile(url, cacheFile, cacheDir, forceRefresh) ?: return@withContext null
-        decodeSampledFile(downloaded, maxDimensionPx)
+        downloadToFile(url, cacheFile, cacheDir, forceRefresh)
+    }
+
+    suspend fun loadBitmap(
+        context: Context,
+        url: String,
+        maxDimensionPx: Int = 1600,
+        forceRefresh: Boolean = false,
+    ): ImageBitmap? = withContext(Dispatchers.IO) {
+        val file = ensureCachedFile(context, url, forceRefresh) ?: return@withContext null
+        decodeSampledFile(file, maxDimensionPx)
     }
 
     private suspend fun downloadToFile(

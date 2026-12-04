@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,14 +38,17 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.components.ChatImagePreviewer
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
 import io.github.mangi.eta.ui.components.chat.ChatImageLoadState
+import io.github.mangi.eta.ui.components.chat.ChatNetworkImageLoader
 import io.github.mangi.eta.ui.components.chat.rememberChatImageState
 import io.github.mangi.eta.ui.markdown.MarkdownStyle
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -52,7 +57,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 2×2 带标题图片网格组件：
  * - 统一通过 [rememberChatImageState] 解码本地图、AI 生图、data:image 与 OkHttp 网络图；
  * - 接入 [LocalChatImagePreviewer] 原位共享边界全屏预览；
- * - 1 张宽幅自适应、2 张并排、3~4 张 2×2 网格，每图底部可选渐变遮罩与标题。
+ * - 单图按原图真实宽高比自适应（高度封顶 300dp）并将图注置于图下；2~4 张采用 2×2 网格与图内角标。
  */
 @Composable
 internal fun EtaImageGridCard(
@@ -63,6 +68,7 @@ internal fun EtaImageGridCard(
     val visibleItems = remember(spec.items) { spec.items.take(4) }
     if (visibleItems.isEmpty()) return
 
+    val isSingle = visibleItems.size == 1
     val previewer = LocalChatImagePreviewer.current
     val itemBounds = remember(spec) { mutableStateMapOf<Int, Rect>() }
     val imageUrls = remember(visibleItems) { visibleItems.map { it.url } }
@@ -73,7 +79,7 @@ internal fun EtaImageGridCard(
             initialIndex = idx,
             groupKey = spec,
             sourceBoundsProvider = { page -> itemBounds[page] },
-            sourceCornerRadius = 12.dp,
+            sourceCornerRadius = if (isSingle) 16.dp else 12.dp,
         )
     }
 
@@ -94,18 +100,12 @@ internal fun EtaImageGridCard(
             )
         }
 
-        if (visibleItems.size == 1) {
-            val item = visibleItems.first()
-            val ratio = item.aspectRatio?.coerceIn(0.6f, 2.0f) ?: (16f / 10f)
-            GridImageTile(
-                item = item,
+        if (isSingle) {
+            SingleImageBlock(
+                item = visibleItems.first(),
                 groupKey = spec,
-                index = 0,
                 previewer = previewer,
                 style = style,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(ratio),
                 onBoundsChanged = { rect -> itemBounds[0] = rect },
                 onClick = { openPreviewAt(0) },
             )
@@ -143,6 +143,101 @@ internal fun EtaImageGridCard(
 }
 
 @Composable
+private fun SingleImageBlock(
+    item: ImageGridItemSpec,
+    groupKey: Any,
+    previewer: ChatImagePreviewer?,
+    style: MarkdownStyle,
+    onBoundsChanged: (Rect) -> Unit,
+    onClick: () -> Unit,
+) {
+    var retryNonce by remember(item.url) { mutableIntStateOf(0) }
+    val loadState = rememberChatImageState(
+        source = item.url,
+        maxDimensionPx = 1400,
+        retryNonce = retryNonce,
+    )
+    val sourceHost = remember(item.url) {
+        if (ChatNetworkImageLoader.isHttpUrl(item.url)) {
+            item.url.toHttpUrlOrNull()?.host?.removePrefix("www.")?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+    }
+    val effectiveRatio = remember(loadState, item.aspectRatio) {
+        val loadedRatio = (loadState as? ChatImageLoadState.Loaded)?.bitmap?.let { bmp ->
+            bmp.width.toFloat() / bmp.height.toFloat().coerceAtLeast(1f)
+        }
+        (item.aspectRatio ?: loadedRatio ?: (16f / 10f)).coerceIn(0.72f, 1.95f)
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalAlignment = Alignment.Start,
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val maxW = maxWidth
+            val maxH = 300.dp
+            val (cardW, cardH) = if (maxW / effectiveRatio <= maxH) {
+                maxW to (maxW / effectiveRatio)
+            } else {
+                (maxH * effectiveRatio) to maxH
+            }
+            ImageTileFrame(
+                item = item,
+                loadState = loadState,
+                groupKey = groupKey,
+                index = 0,
+                previewer = previewer,
+                style = style,
+                cornerRadius = 16.dp,
+                modifier = Modifier.size(width = cardW, height = cardH),
+                onBoundsChanged = onBoundsChanged,
+                onPreviewClick = onClick,
+                onRetryClick = { retryNonce += 1 },
+            ) {
+                if (loadState is ChatImageLoadState.Loaded && sourceHost != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(10.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                    ) {
+                        Text(
+                            text = sourceHost,
+                            style = MiuixTheme.textStyles.footnote2.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        val caption = item.caption?.trim().orEmpty()
+        if (caption.isNotEmpty()) {
+            Text(
+                text = caption,
+                style = MiuixTheme.textStyles.footnote2.copy(
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                ),
+                color = style.secondaryColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
 private fun GridImageTile(
     item: ImageGridItemSpec,
     groupKey: Any,
@@ -159,10 +254,68 @@ private fun GridImageTile(
         maxDimensionPx = 1200,
         retryNonce = retryNonce,
     )
+    ImageTileFrame(
+        item = item,
+        loadState = loadState,
+        groupKey = groupKey,
+        index = index,
+        previewer = previewer,
+        style = style,
+        cornerRadius = 12.dp,
+        modifier = modifier,
+        onBoundsChanged = onBoundsChanged,
+        onPreviewClick = onClick,
+        onRetryClick = { retryNonce += 1 },
+    ) {
+        val caption = item.caption?.trim().orEmpty()
+        if (caption.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            1.0f to Color.Black.copy(alpha = 0.62f),
+                        ),
+                    )
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = caption,
+                    style = MiuixTheme.textStyles.footnote2.copy(
+                        fontSize = 11.5.sp,
+                        lineHeight = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImageTileFrame(
+    item: ImageGridItemSpec,
+    loadState: ChatImageLoadState,
+    groupKey: Any,
+    index: Int,
+    previewer: ChatImagePreviewer?,
+    style: MarkdownStyle,
+    cornerRadius: Dp,
+    modifier: Modifier = Modifier,
+    onBoundsChanged: (Rect) -> Unit,
+    onPreviewClick: () -> Unit,
+    onRetryClick: () -> Unit,
+    overlayContent: @Composable BoxScope.() -> Unit,
+) {
     val canRetry = loadState is ChatImageLoadState.Failed && item.url.isNotBlank()
     val canPreview = loadState is ChatImageLoadState.Loaded && previewer != null
+    val shape = RoundedCornerShape(cornerRadius)
 
-    val shape = RoundedCornerShape(12.dp)
     Box(
         modifier = modifier
             .onGloballyPositioned { coords ->
@@ -176,8 +329,8 @@ private fun GridImageTile(
             .border(0.5.dp, style.subtleBorderColor, shape)
             .clickable(enabled = canPreview || canRetry) {
                 when {
-                    canPreview -> onClick()
-                    canRetry -> retryNonce += 1
+                    canPreview -> onPreviewClick()
+                    canRetry -> onRetryClick()
                 }
             },
         contentAlignment = Alignment.Center,
@@ -233,32 +386,6 @@ private fun GridImageTile(
             }
         }
 
-        val caption = item.caption?.trim().orEmpty()
-        if (caption.isNotEmpty()) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to Color.Transparent,
-                            1.0f to Color.Black.copy(alpha = 0.62f),
-                        ),
-                    )
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-            ) {
-                Text(
-                    text = caption,
-                    style = MiuixTheme.textStyles.footnote2.copy(
-                        fontSize = 11.5.sp,
-                        lineHeight = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+        overlayContent()
     }
 }

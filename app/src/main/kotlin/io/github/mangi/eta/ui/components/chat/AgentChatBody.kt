@@ -907,7 +907,7 @@ internal fun AgentConversationMessages(
                 if (scrollState.isScrollInProgress) {
                     scrollButtonReady = false
                 } else {
-                    delay(450L)
+                    delay(800L)
                     scrollButtonReady = true
                 }
             }

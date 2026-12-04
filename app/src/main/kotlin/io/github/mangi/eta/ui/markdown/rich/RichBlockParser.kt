@@ -104,12 +104,22 @@ internal object RichBlockParser {
         val dto = runCatching { json.decodeFromString<ChartPayloadDto>(rawBody.trim()) }.getOrNull()
             ?: return null
         val rawSlices = if (dto.slices.isNotEmpty()) dto.slices else dto.data
+        val seriesScalarSlices = dto.series.mapNotNull { s ->
+            val label = s.name.trim()
+            val scalar = (s.data as? JsonPrimitive)?.contentOrNull?.toFloatOrNull()
+            if (label.isEmpty() || scalar == null || !scalar.isFinite() || scalar < 0f) return@mapNotNull null
+            ChartDataPoint(
+                label = label,
+                value = scalar,
+                colorHex = (s.colorHex ?: s.color)?.takeIf { it.isNotBlank() },
+            )
+        }
         val kind = when (dto.type?.trim()?.lowercase()) {
             "bar" -> ChartKind.Bar
             "line" -> ChartKind.Line
             "donut", "pie" -> ChartKind.Donut
             else -> when {
-                rawSlices.isNotEmpty() -> ChartKind.Donut
+                rawSlices.isNotEmpty() || seriesScalarSlices.isNotEmpty() -> ChartKind.Donut
                 dto.series.isNotEmpty() -> ChartKind.Bar
                 else -> return null
             }
@@ -117,7 +127,10 @@ internal object RichBlockParser {
 
         val cleanSeries = dto.series
             .mapNotNull { s ->
-                val resolvedValues = if (s.values.isNotEmpty()) s.values else s.data
+                val arrayData = (s.data as? JsonArray)
+                    ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.toFloatOrNull() }
+                    .orEmpty()
+                val resolvedValues = if (s.values.isNotEmpty()) s.values else arrayData
                 if (resolvedValues.isEmpty() || !resolvedValues.all(Float::isFinite)) return@mapNotNull null
                 val resolvedColor = (s.colorHex ?: s.color)?.takeIf { it.isNotBlank() }
                 ChartSeries(
@@ -126,17 +139,23 @@ internal object RichBlockParser {
                     colorHex = resolvedColor,
                 )
             }
-        val cleanSlices = rawSlices
-            .mapNotNull { p ->
+        val cleanSlices = if (rawSlices.isNotEmpty()) {
+            rawSlices.mapNotNull { p ->
                 val resolvedLabel = p.label.ifBlank { p.name }.trim()
-                if (resolvedLabel.isEmpty() || !p.value.isFinite() || p.value < 0f) return@mapNotNull null
+                val resolvedValue = p.value ?: p.data
+                if (resolvedLabel.isEmpty() || resolvedValue == null || !resolvedValue.isFinite() || resolvedValue < 0f) {
+                    return@mapNotNull null
+                }
                 val resolvedColor = (p.colorHex ?: p.color)?.takeIf { it.isNotBlank() }
                 ChartDataPoint(
                     label = resolvedLabel,
-                    value = p.value,
+                    value = resolvedValue,
                     colorHex = resolvedColor,
                 )
             }
+        } else {
+            seriesScalarSlices
+        }
 
         val valid = when (kind) {
             ChartKind.Donut -> cleanSlices.isNotEmpty()
@@ -165,9 +184,17 @@ internal object RichBlockParser {
     }
 
     fun parseImageGrid(rawBody: String): ImageGridSpec? {
-        val dto = runCatching { json.decodeFromString<ImageGridPayloadDto>(rawBody.trim()) }.getOrNull()
-            ?: return null
-        val items = dto.items
+        val trimmed = rawBody.trim()
+        val (title, rawItems) = if (trimmed.startsWith("[")) {
+            val arrayItems = runCatching { json.decodeFromString<List<ImageGridItemDto>>(trimmed) }.getOrNull()
+                ?: return null
+            null to arrayItems
+        } else {
+            val dto = runCatching { json.decodeFromString<ImageGridPayloadDto>(trimmed) }.getOrNull()
+                ?: return null
+            dto.title to dto.items
+        }
+        val items = rawItems
             .mapNotNull { item ->
                 val url = listOf(item.url, item.src, item.path)
                     .firstOrNull { it.isNotBlank() }
@@ -186,7 +213,7 @@ internal object RichBlockParser {
             .take(4)
         if (items.isEmpty()) return null
         return ImageGridSpec(
-            title = dto.title?.trim()?.takeIf { it.isNotEmpty() },
+            title = title?.trim()?.takeIf { it.isNotEmpty() },
             items = items,
         )
     }
@@ -435,7 +462,7 @@ internal object RichBlockParser {
     private data class ChartSeriesDto(
         val name: String = "",
         val values: List<Float> = emptyList(),
-        val data: List<Float> = emptyList(),
+        val data: JsonElement? = null,
         val colorHex: String? = null,
         val color: String? = null,
     )
@@ -444,7 +471,8 @@ internal object RichBlockParser {
     private data class ChartSliceDto(
         val label: String = "",
         val name: String = "",
-        val value: Float = 0f,
+        val value: Float? = null,
+        val data: Float? = null,
         val colorHex: String? = null,
         val color: String? = null,
     )

@@ -85,6 +85,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.mangi.eta.ui.components.chat.ChatNetworkImageLoader
 import io.github.mangi.eta.ui.components.chat.rememberChatImageBitmap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -359,7 +360,16 @@ private fun ChatImageViewerOverlay(
                         saving = true
                         viewerScope.launch {
                             val result = withContext(Dispatchers.IO) {
-                                GeneratedImageStore.saveToSystemGallery(viewerContext, currentSource)
+                                val resolvedSource = if (ChatNetworkImageLoader.isHttpUrl(currentSource)) {
+                                    ChatNetworkImageLoader.ensureCachedFile(viewerContext, currentSource)?.absolutePath
+                                } else {
+                                    currentSource
+                                }
+                                if (resolvedSource.isNullOrBlank()) {
+                                    Result.failure(IllegalStateException("network image unavailable"))
+                                } else {
+                                    GeneratedImageStore.saveToSystemGallery(viewerContext, resolvedSource)
+                                }
                             }
                             saving = false
                             if (result.isSuccess) {
@@ -385,7 +395,16 @@ private fun ChatImageViewerOverlay(
                     onClick = {
                         viewerScope.launch {
                             val result = withContext(Dispatchers.IO) {
-                                GeneratedImageStore.shareImage(viewerContext, currentSource)
+                                val resolvedSource = if (ChatNetworkImageLoader.isHttpUrl(currentSource)) {
+                                    ChatNetworkImageLoader.ensureCachedFile(viewerContext, currentSource)?.absolutePath
+                                } else {
+                                    currentSource
+                                }
+                                if (resolvedSource.isNullOrBlank()) {
+                                    Result.failure(IllegalStateException("network image unavailable"))
+                                } else {
+                                    GeneratedImageStore.shareImage(viewerContext, resolvedSource)
+                                }
                             }
                             if (result.isFailure) {
                                 Toast.makeText(

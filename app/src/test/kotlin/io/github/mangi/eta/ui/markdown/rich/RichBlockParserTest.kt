@@ -260,4 +260,47 @@ class RichBlockParserTest {
         val streamingDoc = parser.parse(streamingPartial, isComplete = false).document
         assertTrue(streamingDoc.blocks.all { it !is MarkdownImageGrid })
     }
+
+    @Test
+    fun parseImageGridAcceptsTopLevelJsonArray() {
+        val grid = RichBlockParser.parseImageGrid(
+            """
+            [
+              { "src": "https://picsum.photos/id/1015/800/500", "alt": "山谷河流" },
+              { "src": "https://example.invalid/broken.jpg", "alt": "坏图测试" }
+            ]
+            """.trimIndent(),
+        )
+        assertNotNull(grid)
+        assertNull(grid!!.title)
+        assertEquals(2, grid.items.size)
+        assertEquals("https://picsum.photos/id/1015/800/500", grid.items[0].url)
+        assertEquals("山谷河流", grid.items[0].caption)
+        assertEquals("https://example.invalid/broken.jpg", grid.items[1].url)
+    }
+
+    @Test
+    fun parseChartDonutAcceptsSeriesWithScalarData() {
+        val donut = RichBlockParser.parseChart(
+            """
+            {
+              "type": "donut",
+              "title": "流量来源占比",
+              "unit": "%",
+              "series": [
+                { "name": "自然搜索", "data": 40 },
+                { "name": "社交分享", "data": 25 },
+                { "name": "直接访问", "data": 20 },
+                { "name": "付费广告", "data": 15 }
+              ]
+            }
+            """.trimIndent(),
+        )
+        assertNotNull(donut)
+        assertEquals(ChartKind.Donut, donut!!.kind)
+        assertEquals("%", donut.unit)
+        assertEquals(4, donut.slices.size)
+        assertEquals(listOf("自然搜索", "社交分享", "直接访问", "付费广告"), donut.slices.map { it.label })
+        assertEquals(listOf(40f, 25f, 20f, 15f), donut.slices.map { it.value })
+    }
 }
