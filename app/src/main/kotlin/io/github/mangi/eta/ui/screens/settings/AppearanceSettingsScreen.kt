@@ -80,44 +80,6 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
         }
     }
 
-    // 批量导入：一次挑多张，全部落盘进「随机壁纸池」，并自动打开随机轮换
-    val poolPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 20),
-    ) { uris ->
-        if (uris.isNotEmpty()) {
-            coroutineScope.launch {
-                val imported = uris.mapNotNull { uri ->
-                    ChatBackgroundStorage.addWallpaperToPool(context, uri)
-                }
-                if (imported.isNotEmpty()) {
-                    AppearanceSettingsRepository.update { current ->
-                        val bg = current.chatBackground
-                        val merged = (bg.imagePool + imported)
-                            .distinct()
-                            .takeLast(ChatBackgroundStorage.MAX_POOL_SIZE)
-                        val switchingIntoImage = bg.type != ChatBackgroundType.CUSTOM_IMAGE
-                        current.copy(
-                            chatBackground = bg.copy(
-                                type = ChatBackgroundType.CUSTOM_IMAGE,
-                                imagePool = merged,
-                                customImagePath = imported.first(),
-                                randomEnabled = true,
-                                blurDp = if (switchingIntoImage) 6f else bg.blurDp,
-                                dimAlpha = if (switchingIntoImage) 0.22f else bg.dimAlpha,
-                                surfaceStyle = if (switchingIntoImage) {
-                                    io.github.mangi.eta.data.model.ChatMessageSurfaceStyle.TRANSLUCENT_CARD
-                                } else {
-                                    bg.surfaceStyle
-                                },
-                                cardAlpha = if (switchingIntoImage) 0.82f else bg.cardAlpha,
-                                rerollNonce = bg.rerollNonce + 1,
-                            ),
-                        )
-                    }
-                }
-            }
-        }
-    }
 
     val themeModes = AppearanceThemeMode.entries
     val themeModeLabels = listOf(
@@ -233,37 +195,6 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
                     wallpaperPicker.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                     )
-                },
-                onAddPoolWallpapers = {
-                    poolPicker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                    )
-                },
-                onDeleteWallpaper = { path ->
-                    coroutineScope.launch {
-                        ChatBackgroundStorage.deleteWallpaper(context, path)
-                        AppearanceSettingsRepository.update { current ->
-                            val bg = current.chatBackground
-                            val nextPool = bg.imagePool.filter { it != path }
-                            val nextCurrent = if (bg.customImagePath == path) {
-                                nextPool.lastOrNull()
-                            } else {
-                                bg.customImagePath
-                            }
-                            current.copy(
-                                chatBackground = bg.copy(
-                                    imagePool = nextPool,
-                                    customImagePath = nextCurrent,
-                                    type = if (nextPool.isEmpty() && nextCurrent == null) {
-                                        ChatBackgroundType.NONE
-                                    } else {
-                                        bg.type
-                                    },
-                                    randomEnabled = bg.randomEnabled && nextPool.isNotEmpty(),
-                                ),
-                            )
-                        }
-                    }
                 },
                 onResetDefault = {
                     coroutineScope.launch {

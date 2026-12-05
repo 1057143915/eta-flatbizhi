@@ -1,7 +1,8 @@
 package io.github.mangi.eta.ui.components.chat.shell
 
 import io.github.mangi.eta.data.model.ChatBackgroundSettings
-import io.github.mangi.eta.data.model.ChatWallpaperRotation
+import io.github.mangi.eta.data.model.ChatBackgroundType
+import java.io.File
 import kotlin.random.Random
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -12,164 +13,226 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 随机聊天壁纸的契约测试：壁纸池合并、轮换时间片边界、抽签去重与序列化兼容。
+ * 随机壁纸契约测试：手动池合并、时间片指纹、洗牌袋、目录池降级与 JSON 兼容。
  *
- * 全部是纯函数（不碰 Compose、不碰 Android Context / 文件系统），可直接在 JVM 单测里跑。
+ * 全部是纯函数（不进入 Compose 组合），可直接在 JVM 单测里跑。
  */
 class ChatWallpaperRandomizerTest {
 
-    private val dayMillis = 24L * 60L * 60L * 1000L
+    private fun tempImage(name: String): File {
+        val file = File.createTempFile(name, ".jpg")
+        file.writeBytes(ByteArray(16) { 1 })
+        file.deleteOnExit()
+        return file
+    }
 
     @Test
-    fun effectivePoolMergesCurrentWallpaperWithoutDuplicates() {
+    fun manualPoolMergesWithoutDuplicates() {
         val settings = ChatBackgroundSettings(
             customImagePath = "/tmp/b.jpg",
             imagePool = listOf("/tmp/a.jpg", "/tmp/b.jpg", "  ", "/tmp/a.jpg"),
         )
-        assertEquals(listOf("/tmp/a.jpg", "/tmp/b.jpg"), settings.effectiveWallpaperPool())
+        assertEquals(listOf("/tmp/a.jpg", "/tmp/b.jpg"), settings.manualWallpaperPool())
         assertTrue(settings.hasAnyWallpaper())
-
-        assertEquals(emptyList<String>(), ChatBackgroundSettings().effectiveWallpaperPool())
         assertFalse(ChatBackgroundSettings().hasAnyWallpaper())
-
-        // 只有单选壁纸（历史数据）时也要能进池
-        val legacy = ChatBackgroundSettings(customImagePath = "/tmp/legacy.jpg")
-        assertEquals(listOf("/tmp/legacy.jpg"), legacy.effectiveWallpaperPool())
     }
 
     @Test
-    fun perEntryKeyFollowsEntryToken() {
-        val settings = ChatBackgroundSettings(
-            randomEnabled = true,
-            rotation = ChatWallpaperRotation.PER_ENTRY,
-        )
+    fun folderAloneCountsAsWallpaperSource() {
+        val settings = ChatBackgroundSettings(wallpaperFolder = "/storage/emulated/0/壁纸")
+        assertTrue(settings.hasAnyWallpaper())
+        assertTrue(settings.manualWallpaperPool().isEmpty())
+    }
+
+    @Test
+    fun entryTokenAndRerollBreakTheKey() {
+        val settings = ChatBackgroundSettings(changeOnEntry = true, changeOnTimer = false)
         val first = ChatWallpaperRandomizer.rotationKey(settings, entryToken = 1L, now = 1_000L)
         val second = ChatWallpaperRandomizer.rotationKey(settings, entryToken = 2L, now = 1_000L)
         assertNotEquals(first, second)
 
-        // 同一 token 在任意时刻都稳定
-        assertEquals(
-            first,
-            ChatWallpaperRandomizer.rotationKey(settings, entryToken = 1L, now = 999_999L),
-        )
-    }
-
-    @Test
-    fun dailyKeyOnlyChangesAcrossMidnight() {
-        val settings = ChatBackgroundSettings(
-            randomEnabled = true,
-            rotation = ChatWallpaperRotation.DAILY,
-        )
-        val early = ChatWallpaperRandomizer.rotationKey(
-            settings,
-            entryToken = 5L,
-            now = 10L * dayMillis + 1_000L,
-        )
-        val late = ChatWallpaperRandomizer.rotationKey(
-            settings,
-            entryToken = 5L,
-            now = 10L * dayMillis + dayMillis - 1_000L,
-        )
-        assertEquals(early, late)
-
-        val nextDay = ChatWallpaperRandomizer.rotationKey(
-            settings,
-            entryToken = 5L,
-            now = 11L * dayMillis,
-        )
-        assertNotEquals(early, nextDay)
-    }
-
-    @Test
-    fun rerollNonceBreaksTheCurrentSlice() {
-        val settings = ChatBackgroundSettings(
-            randomEnabled = true,
-            rotation = ChatWallpaperRotation.DAILY,
-        )
-        val before = ChatWallpaperRandomizer.rotationKey(settings, entryToken = 1L, now = 5L * dayMillis)
-        val after = ChatWallpaperRandomizer.rotationKey(
-            settings.copy(rerollNonce = 1),
+        val rerolled = ChatWallpaperRandomizer.rotationKey(
+            settings.copy(rerollNonce = 7),
             entryToken = 1L,
-            now = 5L * dayMillis,
+            now = 1_000L,
         )
-        assertNotEquals("点「换一张」后同一时间片也必须重新抽签", before, after)
+        assertNotEquals(first, rerolled)
     }
 
     @Test
-    fun timedIntervalIsClampedIntoOneMinuteToDay() {
-        assertEquals(
-            60_000L,
-            ChatWallpaperRandomizer.intervalMillis(
-                ChatBackgroundSettings(rotation = ChatWallpaperRotation.TIMED, rotationMinutes = 1),
-            ),
-        )
-        assertEquals(
-            30L * 60_000L,
-            ChatWallpaperRandomizer.intervalMillis(
-                ChatBackgroundSettings(rotation = ChatWallpaperRotation.TIMED, rotationMinutes = 30),
-            ),
-        )
-        // 超出上限压到 24 小时，非法值压到 1 分钟
-        assertEquals(
-            dayMillis,
-            ChatWallpaperRandomizer.intervalMillis(
-                ChatBackgroundSettings(rotation = ChatWallpaperRotation.TIMED, rotationMinutes = 9_999),
-            ),
-        )
-        assertEquals(
-            60_000L,
-            ChatWallpaperRandomizer.intervalMillis(
-                ChatBackgroundSettings(rotation = ChatWallpaperRotation.TIMED, rotationMinutes = 0),
-            ),
-        )
-    }
-
-    @Test
-    fun millisUntilNextRotationNeverExceedsOneSpan() {
+    fun timerKeyFollowsSecondsSlice() {
         val settings = ChatBackgroundSettings(
-            randomEnabled = true,
-            rotation = ChatWallpaperRotation.TIMED,
-            rotationMinutes = 30,
+            changeOnEntry = false,
+            changeOnTimer = true,
+            timerSeconds = 10,
         )
-        val span = 30L * 60_000L
-        val wait = ChatWallpaperRandomizer.millisUntilNextRotation(settings, now = 1_700_000_000_000L)
+        val slice = ChatWallpaperRandomizer.rotationKey(settings, entryToken = 1L, now = 10_000L)
+        val sameSlice = ChatWallpaperRandomizer.rotationKey(settings, entryToken = 1L, now = 19_999L)
+        val nextSlice = ChatWallpaperRandomizer.rotationKey(settings, entryToken = 1L, now = 20_000L)
+        assertEquals(slice, sameSlice)
+        assertNotEquals(slice, nextSlice)
+    }
+
+    @Test
+    fun timerKeyIgnoresTimeWhenTimerOff() {
+        val settings = ChatBackgroundSettings(changeOnEntry = false, changeOnTimer = false)
+        assertEquals(
+            ChatWallpaperRandomizer.rotationKey(settings, entryToken = 5L, now = 1_000L),
+            ChatWallpaperRandomizer.rotationKey(settings, entryToken = 9L, now = 999_999L),
+        )
+    }
+
+    @Test
+    fun millisUntilNextRotationWithinSpan() {
+        val settings = ChatBackgroundSettings(changeOnTimer = true, timerSeconds = 10)
+        val span = 10_000L
+        val wait = ChatWallpaperRandomizer.millisUntilNextRotation(settings, now = 1_700_000_005_000L)
         assertTrue("wait=$wait 必须落在 (0, span] 内", wait > 0L && wait <= span)
-
-        // 正好落在切片起点：等满一整片，避免定时器空转
+        // 正好卡在切片边界时等满一整片，避免定时器空转
         assertEquals(span, ChatWallpaperRandomizer.millisUntilNextRotation(settings, now = span))
-
-        // 每次进入都换的模式不需要定时器
+        // 关闭定时换时不要调度定时器
         assertEquals(
             -1L,
             ChatWallpaperRandomizer.millisUntilNextRotation(
-                ChatBackgroundSettings(rotation = ChatWallpaperRotation.PER_ENTRY),
+                ChatBackgroundSettings(changeOnTimer = false),
             ),
         )
-
-        val dailyWait = ChatWallpaperRandomizer.millisUntilNextRotation(
-            ChatBackgroundSettings(rotation = ChatWallpaperRotation.DAILY),
-            now = 10L * dayMillis + 1_000L,
-        )
-        assertTrue(dailyWait in 1L..dayMillis)
     }
 
     @Test
-    fun pickNeverRepeatsPreviousWhenPoolHasAlternatives() {
+    fun timerIntervalIsClampedIntoOneToSixHundredSeconds() {
+        assertEquals(1_000L, ChatBackgroundSettings(timerSeconds = 0).timerIntervalMillis())
+        assertEquals(10_000L, ChatBackgroundSettings(timerSeconds = 10).timerIntervalMillis())
+        assertEquals(600_000L, ChatBackgroundSettings(timerSeconds = 9_999).timerIntervalMillis())
+    }
+
+    @Test
+    fun shuffleBagCoversWholePoolBeforeRepeating() {
         val pool = listOf("a.jpg", "b.jpg", "c.jpg")
-        val random = Random(seed = 7)
-        repeat(60) {
-            val chosen = ChatWallpaperRandomizer.pick(pool, previous = "b.jpg", random = random)
-            assertNotEquals("池里还有别的图时不应该抽回上一张", "b.jpg", chosen)
-        }
-        assertEquals(
-            "a.jpg",
-            ChatWallpaperRandomizer.pick(listOf("a.jpg"), previous = "a.jpg", random = random),
-        )
-        assertNull(ChatWallpaperRandomizer.pick(emptyList(), previous = null, random = random))
+        val random = Random(seed = 11)
+        val firstRound = List(3) { ChatWallpaperRandomizer.nextFromBag(pool, random) }
+        assertEquals("一轮内不能重复", 3, firstRound.toSet().size)
+        val next = ChatWallpaperRandomizer.nextFromBag(pool, random)
+        assertNotEquals("跨轮第一张不应接着上一张", firstRound.last(), next)
     }
 
     @Test
-    fun randomPoolSurvivesJsonRoundTrip() {
+    fun resolveFallsBackToPinnedWhenRandomDisabled() {
+        val image = tempImage("wall")
+        val settings = ChatBackgroundSettings(
+            type = ChatBackgroundType.CUSTOM_IMAGE,
+            customImagePath = image.absolutePath,
+            randomEnabled = false,
+        )
+        assertEquals(
+            image.absolutePath,
+            ChatWallpaperRandomizer.resolve(
+                settings = settings,
+                entryToken = 1L,
+                pool = listOf(image.absolutePath),
+                now = 1_000L,
+                random = Random(3),
+            ),
+        )
+    }
+
+    @Test
+    fun resolveReturnsNullForEmptyPoolAndNoPinnedImage() {
+        val settings = ChatBackgroundSettings(
+            type = ChatBackgroundType.CUSTOM_IMAGE,
+            customImagePath = null,
+            randomEnabled = true,
+        )
+        assertNull(
+            ChatWallpaperRandomizer.resolve(
+                settings = settings,
+                entryToken = 1L,
+                pool = emptyList(),
+                now = 1_000L,
+                random = Random(3),
+            ),
+        )
+    }
+
+    @Test
+    fun resolveIsStableInsideOneSlice() {
+        val first = tempImage("wall_a")
+        val second = tempImage("wall_b")
+        val pool = listOf(first.absolutePath, second.absolutePath)
+        val settings = ChatBackgroundSettings(
+            type = ChatBackgroundType.CUSTOM_IMAGE,
+            randomEnabled = true,
+            changeOnEntry = false,
+            changeOnTimer = false,
+        )
+        val picked = ChatWallpaperRandomizer.resolve(settings, 1L, pool, now = 1_000L, random = Random(5))
+        assertTrue(picked == first.absolutePath || picked == second.absolutePath)
+        assertEquals(
+            "同一时间片内必须稳定",
+            picked,
+            ChatWallpaperRandomizer.resolve(settings, 1L, pool, now = 2_000L, random = Random(9)),
+        )
+    }
+
+    @Test
+    fun folderScanReturnsSortedImagesAndSkipsOtherFiles() {
+        val dir = File.createTempFile("walls", "").let { file ->
+            file.delete()
+            file.mkdirs()
+            file
+        }
+        dir.deleteOnExit()
+        val b = File(dir, "b.jpg").apply { writeBytes(ByteArray(8) { 2 }) }
+        val a = File(dir, "a.PNG").apply { writeBytes(ByteArray(8) { 1 }) }
+        File(dir, "note.txt").writeText("x")
+        val sub = File(dir, "sub").apply { mkdirs() }
+        val c = File(sub, "c.webp").apply { writeBytes(ByteArray(8) { 3 }) }
+        listOf(b, a, c).forEach { it.deleteOnExit() }
+
+        val scanned = ChatWallpaperRandomizer.scanWallpaperFolder(dir.absolutePath, recursive = true)
+        assertEquals(listOf(a.absolutePath, b.absolutePath, c.absolutePath), scanned)
+
+        val shallow = ChatWallpaperRandomizer.scanWallpaperFolder(dir.absolutePath, recursive = false)
+        assertEquals(listOf(a.absolutePath, b.absolutePath), shallow)
+    }
+
+    @Test
+    fun folderPoolCombinesFolderAndManualImports() {
+        val dir = File.createTempFile("walls2", "").let { file ->
+            file.delete()
+            file.mkdirs()
+            file
+        }
+        dir.deleteOnExit()
+        val inFolder = File(dir, "x.jpg").apply { writeBytes(ByteArray(8) { 1 }) }
+        inFolder.deleteOnExit()
+        val manual = tempImage("manual")
+
+        val settings = ChatBackgroundSettings(
+            wallpaperFolder = dir.absolutePath,
+            folderRecursive = false,
+            imagePool = listOf(manual.absolutePath),
+        )
+        val pool = ChatWallpaperRandomizer.pool(settings)
+        assertTrue(pool.contains(inFolder.absolutePath))
+        assertTrue(pool.contains(manual.absolutePath))
+    }
+
+    @Test
+    fun favoritesOnlyLimitsPoolToFavorites() {
+        val first = tempImage("fav_a")
+        val second = tempImage("fav_b")
+        val settings = ChatBackgroundSettings(
+            wallpaperFolder = "/storage/emulated/0/not-exists",
+            favorites = listOf(first.absolutePath),
+            favoritesOnly = true,
+            imagePool = listOf(second.absolutePath),
+        )
+        assertEquals(listOf(first.absolutePath), ChatWallpaperRandomizer.pool(settings))
+    }
+
+    @Test
+    fun jsonRoundTripKeepsFolderAndSwitches() {
         val json = Json {
             ignoreUnknownKeys = true
             isLenient = true
@@ -177,54 +240,44 @@ class ChatWallpaperRandomizerTest {
             encodeDefaults = true
         }
         val original = ChatBackgroundSettings(
-            type = io.github.mangi.eta.data.model.ChatBackgroundType.CUSTOM_IMAGE,
-            customImagePath = "/data/user/0/io.github.mangi.eta/files/chat_backgrounds/wallpaper_1.jpg",
-            imagePool = listOf(
-                "/data/user/0/io.github.mangi.eta/files/chat_backgrounds/wallpaper_1.jpg",
-                "/data/user/0/io.github.mangi.eta/files/chat_backgrounds/wallpaper_2.jpg",
-            ),
+            type = ChatBackgroundType.CUSTOM_IMAGE,
+            wallpaperFolder = "/storage/emulated/0/目录/Cospaly",
+            folderRecursive = true,
+            favorites = listOf("/storage/emulated/0/目录/Cospaly/a.jpg"),
+            favoritesOnly = true,
+            changeOnEntry = true,
+            changeOnTimer = true,
+            timerSeconds = 25,
+            changeOnDoubleTap = false,
             randomEnabled = true,
-            rotation = ChatWallpaperRotation.TIMED,
-            rotationMinutes = 45,
-            rerollNonce = 3,
+            rerollNonce = 4,
         )
-
         val encoded = json.encodeToString(ChatBackgroundSettings.serializer(), original)
         val decoded = json.decodeFromString(ChatBackgroundSettings.serializer(), encoded)
         assertEquals(original, decoded)
-        assertEquals(2, decoded.imagePool.size)
-        assertEquals(ChatWallpaperRotation.TIMED, decoded.rotation)
-        assertEquals(45, decoded.rotationMinutes)
-        assertEquals(3, decoded.rerollNonce)
-
-        // 旧的 JSON（没有新字段）必须回落到默认值
-        val legacy = json.decodeFromString(
-            ChatBackgroundSettings.serializer(),
-            """{"customImagePath":"/tmp/old.jpg"}""",
-        )
-        assertFalse(legacy.randomEnabled)
-        assertEquals(emptyList<String>(), legacy.imagePool)
-        assertEquals(ChatWallpaperRotation.PER_ENTRY, legacy.rotation)
-        assertEquals(30, legacy.rotationMinutes)
-        assertEquals(0, legacy.rerollNonce)
-        assertEquals(listOf("/tmp/old.jpg"), legacy.effectiveWallpaperPool())
+        assertEquals("/storage/emulated/0/目录/Cospaly", decoded.wallpaperFolder)
+        assertEquals(25, decoded.timerSeconds)
+        assertFalse(decoded.changeOnDoubleTap)
     }
 
     @Test
-    fun rotationPersistedValuesRoundTrip() {
-        ChatWallpaperRotation.entries.forEach { rotation ->
-            assertEquals(
-                rotation,
-                ChatWallpaperRotation.fromPersistedValue(rotation.persistedValue),
-            )
+    fun legacyJsonFallsBackToDefaults() {
+        val json = Json {
+            ignoreUnknownKeys = true
+            isLenient = true
+            coerceInputValues = true
+            encodeDefaults = true
         }
-        assertEquals(
-            ChatWallpaperRotation.PER_ENTRY,
-            ChatWallpaperRotation.fromPersistedValue("bogus"),
+        val legacy = json.decodeFromString(
+            ChatBackgroundSettings.serializer(),
+            """{"customImagePath":"/tmp/old.jpg","rotation":"timed","rotationMinutes":30}""",
         )
-        assertEquals(
-            ChatWallpaperRotation.PER_ENTRY,
-            ChatWallpaperRotation.fromPersistedValue(null),
-        )
+        assertNull(legacy.wallpaperFolder)
+        assertTrue(legacy.changeOnEntry)
+        assertTrue(legacy.changeOnTimer)
+        assertEquals(10, legacy.timerSeconds)
+        assertTrue(legacy.changeOnDoubleTap)
+        assertEquals(emptyList<String>(), legacy.favorites)
+        assertEquals(listOf("/tmp/old.jpg"), legacy.manualWallpaperPool())
     }
 }

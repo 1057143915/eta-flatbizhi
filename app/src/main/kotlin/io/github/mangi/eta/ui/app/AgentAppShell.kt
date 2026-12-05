@@ -35,6 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.ChatBackgroundType
+import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.model.TtsProvider
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
@@ -139,6 +140,7 @@ internal fun AgentAppShell(
     val pageContent: @Composable () -> Unit = {
         val shellMode = LocalChatShellMode.current
         val chatBg = LocalAppearanceSettings.current.chatBackground
+        val changeWallpaperScope = rememberCoroutineScope()
         val useFlatHomeShell = currentRoute is AppRoute.Home && shellMode == ChatShellMode.FlatMinimal
         val hasCustomHomeBg = useFlatHomeShell && chatBg.type != ChatBackgroundType.NONE
         // 首页顶栏高度固定，不参与折叠；未绑定顶栏的滚动行为会吞掉聊天列表的单向滑动。
@@ -149,6 +151,18 @@ internal fun AgentAppShell(
                 ChatBackgroundLayer(
                     settings = chatBg,
                     modifier = Modifier.fillMaxSize(),
+                    // 双击聊天页空白处换一张：写回 rerollNonce，背景层据此重新抽签
+                    onRequestChange = {
+                        changeWallpaperScope.launch {
+                            AppearanceSettingsRepository.update { current ->
+                                current.copy(
+                                    chatBackground = current.chatBackground.copy(
+                                        rerollNonce = current.chatBackground.rerollNonce + 1,
+                                    ),
+                                )
+                            }
+                        }
+                    },
                 )
             }
             Scaffold(

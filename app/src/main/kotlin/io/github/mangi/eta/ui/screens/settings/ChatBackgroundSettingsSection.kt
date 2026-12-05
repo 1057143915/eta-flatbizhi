@@ -17,15 +17,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,18 +85,12 @@ internal fun ChatBackgroundSettingsSection(
     settings: ChatBackgroundSettings,
     onUpdate: ((ChatBackgroundSettings) -> ChatBackgroundSettings) -> Unit,
     onPickCustomWallpaper: () -> Unit,
-    onAddPoolWallpapers: () -> Unit,
-    onDeleteWallpaper: (String) -> Unit,
     onResetDefault: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
     val palette = rememberFlatChatPalette()
     val showAdvanced = settings.type != ChatBackgroundType.NONE
-    // 只把真实存在的文件摆到缩略图行里：设置里残留但已被删除的路径不显示
-    val pool = remember(settings.imagePool, settings.customImagePath) {
-        ChatWallpaperRandomizer.availablePool(settings)
-    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         SmallTitle(text = stringResource(R.string.appearance_group_chat_background))
@@ -119,19 +117,16 @@ internal fun ChatBackgroundSettingsSection(
                     onUpdate = onUpdate,
                 )
 
-                WallpaperPoolBlock(
+                WallpaperFolderBlock(
                     settings = settings,
-                    pool = pool,
                     isDark = isDark,
                     onUpdate = onUpdate,
-                    onAddPoolWallpapers = onAddPoolWallpapers,
-                    onDeleteWallpaper = onDeleteWallpaper,
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     ActionRow(
                         title = stringResource(R.string.chat_bg_pick_album),
-                        highlighted = pool.isNotEmpty() && !settings.randomEnabled,
+                        highlighted = settings.hasAnyWallpaper() && !settings.randomEnabled,
                         onClick = onPickCustomWallpaper,
                     )
                     ActionRow(
@@ -274,96 +269,36 @@ private fun BackgroundPreview(
 }
 
 /**
- * 随机壁纸控制区：壁纸池缩略图 + 随机开关 + 轮换时机 + 手动「换一张」。
+ * 壁纸文件夹区块：一个目录就是一个壁纸池。
  *
- * 所有取值都通过 [onUpdate] 回写持久层，本组件不持有第二份状态；
- * 缩略图点击 = 固定使用该张（关闭随机），长按 = 从池中删除。
+ * 交互：
+ * - 点「壁纸文件夹」行展开目录浏览器（App 内自建，不走系统选择器，
+ *   规避定制 ROM 上 ActivityResult 回调丢失的问题）；
+ * - 浏览器逐层进入目录，底部「使用此目录」把该目录下全部图片设为候选池；
+ * - 换图时机拆成独立开关：每次进入 / 定时（秒数可调）/ 双击换图；
+ * - 只轮换收藏：开启后池子只取收藏列表。
  */
 @Composable
-private fun WallpaperPoolBlock(
+private fun WallpaperFolderBlock(
     settings: ChatBackgroundSettings,
-    pool: List<String>,
     isDark: Boolean,
     onUpdate: ((ChatBackgroundSettings) -> ChatBackgroundSettings) -> Unit,
-    onAddPoolWallpapers: () -> Unit,
-    onDeleteWallpaper: (String) -> Unit,
 ) {
     val palette = rememberFlatChatPalette()
     val mutedColor = if (isDark) Color(0xFF9A9AA6) else Color(0xFF6E6E80)
+    val cardColor = if (isDark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.04f)
+    var browsing by remember { mutableStateOf(false) }
+    val folderLabel = settings.wallpaperFolder?.takeIf { it.isNotBlank() }
+        ?: stringResource(R.string.chat_bg_folder_unset)
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.chat_bg_pool_title, pool.size),
-                style = MiuixTheme.textStyles.footnote2.copy(
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                ),
-                color = mutedColor,
-                maxLines = 1,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = stringResource(R.string.chat_bg_pool_add),
-                style = MiuixTheme.textStyles.footnote2.copy(
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                ),
-                color = MiuixTheme.colorScheme.primary,
-                maxLines = 1,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onAddPoolWallpapers)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-            )
-        }
-
-        if (pool.isEmpty()) {
-            Text(
-                text = stringResource(R.string.chat_bg_pool_empty),
-                style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp),
-                color = mutedColor,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                pool.forEach { path ->
-                    WallpaperThumb(
-                        path = path,
-                        selected = !settings.randomEnabled && settings.customImagePath == path,
-                        isDark = isDark,
-                        onClick = {
-                            onUpdate { current ->
-                                current.copy(
-                                    type = ChatBackgroundType.CUSTOM_IMAGE,
-                                    customImagePath = path,
-                                    randomEnabled = false,
-                                )
-                            }
-                        },
-                        onLongClick = { onDeleteWallpaper(path) },
-                    )
-                }
-            }
-            Text(
-                text = stringResource(R.string.chat_bg_pool_hint),
-                style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
-                color = mutedColor,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(cardColor)
+                .clickable { browsing = !browsing }
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(
@@ -371,7 +306,7 @@ private fun WallpaperPoolBlock(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = stringResource(R.string.chat_bg_random_title),
+                    text = stringResource(R.string.chat_bg_folder_title),
                     style = MiuixTheme.textStyles.footnote1.copy(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
@@ -380,24 +315,41 @@ private fun WallpaperPoolBlock(
                     maxLines = 1,
                 )
                 Text(
-                    text = stringResource(R.string.chat_bg_random_summary),
-                    style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp),
+                    text = folderLabel,
+                    style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
                     color = mutedColor,
                     maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            MiniSwitch(
-                checked = settings.randomEnabled,
+            Text(
+                text = if (browsing) {
+                    stringResource(R.string.chat_bg_folder_collapse)
+                } else {
+                    stringResource(R.string.chat_bg_folder_change)
+                },
+                style = MiuixTheme.textStyles.footnote2.copy(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = MiuixTheme.colorScheme.primary,
+                maxLines = 1,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
+
+        if (browsing) {
+            FolderBrowser(
+                initialFolder = settings.wallpaperFolder,
                 isDark = isDark,
-                onCheckedChange = { enabled ->
+                onCancel = { browsing = false },
+                onPick = { path ->
+                    browsing = false
                     onUpdate { current ->
                         current.copy(
-                            type = if (enabled && current.hasAnyWallpaper()) {
-                                ChatBackgroundType.CUSTOM_IMAGE
-                            } else {
-                                current.type
-                            },
-                            randomEnabled = enabled,
+                            type = ChatBackgroundType.CUSTOM_IMAGE,
+                            wallpaperFolder = path,
+                            randomEnabled = true,
                             rerollNonce = current.rerollNonce + 1,
                         )
                     }
@@ -405,40 +357,7 @@ private fun WallpaperPoolBlock(
             )
         }
 
-        if (settings.randomEnabled) {
-            SegmentedOptions(
-                options = listOf(
-                    ChatWallpaperRotation.PER_ENTRY to stringResource(R.string.chat_bg_rotation_per_entry),
-                    ChatWallpaperRotation.DAILY to stringResource(R.string.chat_bg_rotation_daily),
-                    ChatWallpaperRotation.TIMED to stringResource(R.string.chat_bg_rotation_timed),
-                ),
-                selected = settings.rotation,
-                isDark = isDark,
-                onSelect = { next ->
-                    onUpdate { current ->
-                        current.copy(rotation = next, rerollNonce = current.rerollNonce + 1)
-                    }
-                },
-            )
-
-            if (settings.rotation == ChatWallpaperRotation.TIMED) {
-                ValueSlider(
-                    label = stringResource(R.string.chat_bg_rotation_interval_label),
-                    value = settings.rotationMinutes.toFloat(),
-                    valueRange = 1f..180f,
-                    display = stringResource(
-                        R.string.chat_bg_rotation_interval_value,
-                        settings.rotationMinutes,
-                    ),
-                    isDark = isDark,
-                    onValueChange = { next ->
-                        onUpdate { current ->
-                            current.copy(rotationMinutes = next.roundToInt().coerceIn(1, 180))
-                        }
-                    },
-                )
-            }
-
+        if (settings.hasAnyWallpaper()) {
             ActionRow(
                 title = stringResource(R.string.chat_bg_reroll),
                 highlighted = true,
@@ -449,61 +368,295 @@ private fun WallpaperPoolBlock(
                 },
             )
         }
-    }
-}
 
-/** 壁纸缩略图：IO 线程解码 192px 长边的采样图，失败只显示淡色占位。 */
-@Composable
-private fun WallpaperThumb(
-    path: String,
-    selected: Boolean,
-    isDark: Boolean,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(10.dp)
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, path) {
-        value = withContext(Dispatchers.IO) { decodeWallpaperThumb(path) }
-    }
+        SwitchRow(
+            title = stringResource(R.string.chat_bg_on_entry),
+            detail = stringResource(R.string.chat_bg_on_entry_detail),
+            checked = settings.changeOnEntry,
+            isDark = isDark,
+            onCheckedChange = { enabled -> onUpdate { it.copy(changeOnEntry = enabled) } },
+        )
 
-    Box(
-        modifier = Modifier
-            .size(46.dp)
-            .clip(shape)
-            .background(if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f))
-            .border(
-                width = if (selected) 2.dp else 0.5.dp,
-                color = if (selected) {
-                    MiuixTheme.colorScheme.primary
-                } else if (isDark) {
-                    Color.White.copy(alpha = 0.14f)
-                } else {
-                    Color.Black.copy(alpha = 0.10f)
+        SwitchRow(
+            title = stringResource(R.string.chat_bg_on_timer),
+            detail = stringResource(R.string.chat_bg_on_timer_detail),
+            checked = settings.changeOnTimer,
+            isDark = isDark,
+            onCheckedChange = { enabled -> onUpdate { it.copy(changeOnTimer = enabled) } },
+        )
+
+        if (settings.changeOnTimer) {
+            ValueSlider(
+                label = stringResource(R.string.chat_bg_timer_seconds_label),
+                value = settings.timerSeconds.toFloat(),
+                valueRange = 1f..600f,
+                display = stringResource(R.string.chat_bg_timer_seconds_value, settings.timerSeconds),
+                isDark = isDark,
+                onValueChange = { next ->
+                    onUpdate { it.copy(timerSeconds = next.roundToInt().coerceIn(1, 600)) }
                 },
-                shape = shape,
             )
-            .pointerInput(path) {
-                detectTapGestures(
-                    onTap = { onClick() },
-                    onLongPress = { onLongClick() },
-                )
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        val image = bitmap
-        if (image != null) {
-            Image(
-                bitmap = image,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(shape),
+        }
+
+        SwitchRow(
+            title = stringResource(R.string.chat_bg_on_double_tap),
+            detail = stringResource(R.string.chat_bg_on_double_tap_detail),
+            checked = settings.changeOnDoubleTap,
+            isDark = isDark,
+            onCheckedChange = { enabled -> onUpdate { it.copy(changeOnDoubleTap = enabled) } },
+        )
+
+        SwitchRow(
+            title = stringResource(R.string.chat_bg_favorites_only),
+            detail = stringResource(R.string.chat_bg_favorites_only_detail, settings.favorites.size),
+            checked = settings.favoritesOnly,
+            isDark = isDark,
+            onCheckedChange = { enabled -> onUpdate { it.copy(favoritesOnly = enabled) } },
+        )
+
+        val currentPath = settings.customImagePath?.takeIf { it.isNotBlank() }
+        if (currentPath != null) {
+            val favorited = currentPath in settings.favorites
+            ActionRow(
+                title = stringResource(
+                    if (favorited) R.string.chat_bg_unfavorite else R.string.chat_bg_favorite,
+                ),
+                highlighted = favorited,
+                onClick = {
+                    onUpdate { current ->
+                        current.copy(
+                            favorites = if (favorited) {
+                                current.favorites.filter { it != currentPath }
+                            } else {
+                                current.favorites + currentPath
+                            },
+                        )
+                    }
+                },
             )
         }
     }
 }
 
+/** 自绘开关行：左侧标题 + 说明，右侧迷你开关。 */
+@Composable
+private fun SwitchRow(
+    title: String,
+    detail: String,
+    checked: Boolean,
+    isDark: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val mutedColor = if (isDark) Color(0xFF9A9AA6) else Color(0xFF6E6E80)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = title,
+                style = MiuixTheme.textStyles.footnote1.copy(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = MiuixTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
+            Text(
+                text = detail,
+                style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
+                color = mutedColor,
+                maxLines = 2,
+            )
+        }
+        MiniSwitch(
+            checked = checked,
+            isDark = isDark,
+            onCheckedChange = onCheckedChange,
+        )
+    }
+}
+
+/**
+ * App 内目录浏览器：从 /storage/emulated/0 起逐层进入，列出子目录并统计图片数。
+ *
+ * 不用系统目录选择器是有意为之：定制 ROM 的 ActivityResult 回调可能直接丢失。
+ */
+@Composable
+private fun FolderBrowser(
+    initialFolder: String?,
+    isDark: Boolean,
+    onCancel: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    val root = remember { File("/storage/emulated/0") }
+    val start = remember(initialFolder) {
+        val dir = initialFolder?.removePrefix("file://")?.let { File(it) }
+        if (dir != null && dir.isDirectory) dir else root
+    }
+    var currentDir by remember { mutableStateOf(start) }
+    val children by produceState(initialValue = emptyList<File>(), currentDir) {
+        value = withContext(Dispatchers.IO) {
+            val dir = currentDir
+            if (!dir.isDirectory) {
+                emptyList()
+            } else {
+                (dir.listFiles() ?: emptyArray())
+                    .filter { it.isDirectory && !it.name.startsWith(".") }
+                    .sortedBy { it.name.lowercase() }
+            }
+        }
+    }
+    val imageCount by produceState(initialValue = -1, currentDir) {
+        value = withContext(Dispatchers.IO) { countImages(currentDir) }
+    }
+    val mutedColor = if (isDark) Color(0xFF9A9AA6) else Color(0xFF6E6E80)
+    val cardColor = if (isDark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.04f)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(cardColor)
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = currentDir.absolutePath,
+            style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
+            color = mutedColor,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = if (imageCount < 0) {
+                stringResource(R.string.chat_bg_folder_counting)
+            } else {
+                stringResource(R.string.chat_bg_folder_count, imageCount)
+            },
+            style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
+            color = if (imageCount > 0) MiuixTheme.colorScheme.primary else mutedColor,
+            maxLines = 1,
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SmallActionChip(
+                text = stringResource(R.string.chat_bg_folder_up),
+                enabled = currentDir.parentFile != null,
+                onClick = { currentDir.parentFile?.let { parent -> currentDir = parent } },
+            )
+            SmallActionChip(
+                text = stringResource(R.string.chat_bg_folder_use),
+                enabled = imageCount != 0,
+                primary = true,
+                onClick = { onPick(currentDir.absolutePath) },
+            )
+            SmallActionChip(
+                text = stringResource(R.string.chat_bg_folder_cancel),
+                enabled = true,
+                onClick = onCancel,
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 240.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            children.forEach { dir ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { currentDir = dir }
+                        .padding(horizontal = 6.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = dir.name,
+                        style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.5.sp),
+                        color = MiuixTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "›",
+                        style = MiuixTheme.textStyles.footnote1.copy(fontSize = 14.sp),
+                        color = mutedColor,
+                    )
+                }
+            }
+            if (children.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.chat_bg_folder_empty),
+                    style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp),
+                    color = mutedColor,
+                )
+            }
+        }
+    }
+}
+
+/** 小胶囊按钮：目录浏览器里用，尺寸比 ActionRow 紧凑。 */
+@Composable
+private fun SmallActionChip(
+    text: String,
+    enabled: Boolean,
+    primary: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val palette = rememberFlatChatPalette()
+    val bg = when {
+        primary -> MiuixTheme.colorScheme.primary
+        palette.isDark -> Color.White.copy(alpha = 0.08f)
+        else -> Color.Black.copy(alpha = 0.05f)
+    }
+    val fg = if (primary) Color.White else palette.textPrimary
+    Text(
+        text = text,
+        style = MiuixTheme.textStyles.footnote2.copy(
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+        ),
+        color = if (enabled) fg else fg.copy(alpha = 0.4f),
+        maxLines = 1,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(bg)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+    )
+}
+
+/** 统计目录下图片数量（与随机池同一套扩展名与 2 层深度规则）。 */
+private fun countImages(dir: File): Int {
+    if (!dir.isDirectory) return 0
+    val extensions = setOf("jpg", "jpeg", "png", "webp")
+    var count = 0
+    fun walk(current: File, depth: Int) {
+        if (count >= ChatWallpaperRandomizer.MAX_POOL_SIZE) return
+        val files = current.listFiles() ?: return
+        files.forEach { file ->
+            if (count >= ChatWallpaperRandomizer.MAX_POOL_SIZE) return
+            if (file.isDirectory) {
+                if (depth < 2 && !file.name.startsWith(".")) walk(file, depth + 1)
+            } else if (file.extension.lowercase() in extensions && file.length() > 0L) {
+                count++
+            }
+        }
+    }
+    walk(dir, 0)
+    return count
+}
 /** 自绘迷你开关：42x24dp 胶囊轨道 + 白色圆点，不引入 Material3 Switch。 */
 @Composable
 private fun MiniSwitch(
@@ -534,81 +687,6 @@ private fun MiniSwitch(
                 .background(Color.White),
         )
     }
-}
-
-/** 通用分段选择器：与消息材质选择器同一视觉语言。 */
-@Composable
-private fun <T> SegmentedOptions(
-    options: List<Pair<T, String>>,
-    selected: T,
-    isDark: Boolean,
-    onSelect: (T) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(9.dp))
-            .background(if (isDark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.04f))
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        options.forEach { (value, label) ->
-            val active = value == selected
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(
-                        if (active) {
-                            if (isDark) Color(0xFFF2F2F2) else Color(0xFF2B2B31)
-                        } else {
-                            Color.Transparent
-                        },
-                    )
-                    .clickable { onSelect(value) }
-                    .padding(vertical = 7.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    style = MiuixTheme.textStyles.footnote2.copy(
-                        fontSize = 12.sp,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    ),
-                    color = if (active) {
-                        if (isDark) Color(0xFF0D0D0D) else Color(0xFFFFFFFF)
-                    } else if (isDark) {
-                        Color(0xFF9A9AA6)
-                    } else {
-                        Color(0xFF6E6E80)
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
-/** 缩略图解码：长边 192px 采样，足够 46dp 展示，几乎不占内存。 */
-private fun decodeWallpaperThumb(path: String): ImageBitmap? {
-    val file = File(path.removePrefix("file://"))
-    if (!file.isFile || file.length() <= 0L) return null
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.absolutePath, bounds)
-    val width = bounds.outWidth
-    val height = bounds.outHeight
-    if (width <= 0 || height <= 0) return null
-
-    val target = 192
-    var sample = 1
-    while ((width / sample) > target || (height / sample) > target) {
-        sample *= 2
-    }
-    return BitmapFactory.decodeFile(
-        file.absolutePath,
-        BitmapFactory.Options().apply { inSampleSize = sample },
-    )?.asImageBitmap()
 }
 
 /** 预设横滑选择器：默认纯色胶囊 + 5 套渐变圆形色标。 */
@@ -755,10 +833,11 @@ private fun ActionRow(
     title: String,
     highlighted: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val palette = rememberFlatChatPalette()
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(if (highlighted) MiuixTheme.colorScheme.primary.copy(alpha = 0.08f) else Color.Transparent)

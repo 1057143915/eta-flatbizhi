@@ -107,6 +107,8 @@ android {
             versionNameSuffix = "-debug" + buildMetadataSuffix
             isMinifyEnabled = false
             isPseudoLocalesEnabled = true
+            // 与 release 共用 CI 签名，保证 Dev 包也能直接覆盖升级；无签名配置时回退默认 debug 签名
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
         release {
             versionNameSuffix = buildMetadataSuffix

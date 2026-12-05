@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -20,12 +21,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.data.model.ChatBackgroundSettings
 import io.github.mangi.eta.data.model.ChatBackgroundType
 import io.github.mangi.eta.data.model.ChatMessageSurfaceStyle
-import io.github.mangi.eta.data.model.ChatWallpaperRotation
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -44,6 +45,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun ChatBackgroundLayer(
     settings: ChatBackgroundSettings,
     modifier: Modifier = Modifier,
+    onRequestChange: (() -> Unit)? = null,
 ) {
     val palette = rememberFlatChatPalette()
     val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
@@ -51,49 +53,61 @@ internal fun ChatBackgroundLayer(
     val dimAlpha = settings.dimAlpha.coerceIn(0f, 0.7f)
     val veilColor = if (isDark) Color.Black else Color(0xFFF8F9FC)
 
-    // 进入页面时生成一次性 token：PER_ENTRY 模式靠它实现「每次进入换一张」。
-    // key 只包含与「该用哪张图」相关的字段，拖模糊/压暗滑块不会触发换图。
+    // 「每次进入换一张」：进页面时生成一次性 token，它变了就重新抽签。
+    // key 只包含与「该用哪张图」相关的字段，拖模糊 / 压暗滑块不会触发换图。
     val entryToken = remember(
         settings.randomEnabled,
-        settings.rotation,
-        settings.rotationMinutes,
-        settings.rerollNonce,
+        settings.changeOnEntry,
+        settings.wallpaperFolder,
+        settings.folderRecursive,
+        settings.favoritesOnly,
         settings.imagePool,
+        settings.rerollNonce,
     ) {
         System.nanoTime()
     }
-    // DAILY / TIMED 的定时器：跨时间片时 bump 一次，驱动下面的 remember 重新随机。
-    var rotationTick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(settings.randomEnabled, settings.rotation, settings.rotationMinutes) {
-        if (!settings.randomEnabled || settings.rotation == ChatWallpaperRotation.PER_ENTRY) {
-            return@LaunchedEffect
-        }
+    // 定时换：只在开启时挂定时器，到点 bump 一次驱动重新抽签。
+    var timerTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(settings.changeOnTimer, settings.timerSeconds) {
+        if (!settings.changeOnTimer) return@LaunchedEffect
         while (true) {
             val wait = ChatWallpaperRandomizer.millisUntilNextRotation(settings)
             if (wait <= 0L) return@LaunchedEffect
             delay(wait)
-            rotationTick++
+            timerTick++
         }
     }
-    val wallpaperPath = remember(
-        settings.type,
-        settings.randomEnabled,
-        settings.rotation,
-        settings.rotationMinutes,
-        settings.rerollNonce,
+    // 候选池：壁纸文件夹是目录遍历，放到 IO 线程扫，结果按目录签名缓存 5 秒。
+    val pool by produceState(
+        initialValue = emptyList<String>(),
+        settings.wallpaperFolder,
+        settings.folderRecursive,
+        settings.favoritesOnly,
+        settings.favorites,
         settings.imagePool,
-        settings.customImagePath,
-        entryToken,
-        rotationTick,
+        settings.rerollNonce,
     ) {
+        value = withContext(Dispatchers.IO) { ChatWallpaperRandomizer.pool(settings) }
+    }
+    val wallpaperPath = remember(settings, entryToken, timerTick, pool) {
         if (settings.type == ChatBackgroundType.CUSTOM_IMAGE) {
-            ChatWallpaperRandomizer.resolve(settings, entryToken)
+            ChatWallpaperRandomizer.resolve(settings, entryToken, pool)
         } else {
             null
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    // 双击聊天页空白处换一张：只在背景层监听，不拦截消息卡片与列表滚动。
+    val changeRequester = onRequestChange
+    val doubleTapModifier = if (settings.changeOnDoubleTap && changeRequester != null) {
+        Modifier.pointerInput(changeRequester) {
+            detectTapGestures(onDoubleTap = { changeRequester() })
+        }
+    } else {
+        Modifier
+    }
+
+    Box(modifier = modifier.fillMaxSize().then(doubleTapModifier)) {
         when (settings.type) {
             ChatBackgroundType.NONE -> {
                 Box(modifier = Modifier.fillMaxSize().background(baseColor))

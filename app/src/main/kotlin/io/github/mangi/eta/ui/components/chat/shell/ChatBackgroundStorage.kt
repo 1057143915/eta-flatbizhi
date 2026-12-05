@@ -43,18 +43,26 @@ internal object ChatBackgroundStorage {
     suspend fun addWallpaperToPool(context: Context, sourceUri: Uri): String? =
         importWallpaper(context, sourceUri, keepExisting = true)
 
+
+    /** 打开图片来源：相册 Uri 走 ContentResolver，file:// 走 FileInputStream。 */
+    private fun openSource(context: Context, uri: Uri): java.io.InputStream? =
+        if (uri.scheme == "file") {
+            runCatching { java.io.FileInputStream(requireNotNull(uri.path)) }.getOrNull()
+        } else {
+            runCatching { context.contentResolver.openInputStream(uri) }.getOrNull()
+        }
+
     private suspend fun importWallpaper(
         context: Context,
         sourceUri: Uri,
         keepExisting: Boolean,
     ): String? = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
-        val resolver = appContext.contentResolver
         val dir = File(appContext.filesDir, DIR_NAME).apply { mkdirs() }
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         runCatching {
-            resolver.openInputStream(sourceUri)?.use { input ->
+            openSource(appContext, sourceUri)?.use { input ->
                 BitmapFactory.decodeStream(input, null, bounds)
             }
         }
@@ -67,7 +75,7 @@ internal object ChatBackgroundStorage {
             sample *= 2
         }
         val decoded = runCatching {
-            resolver.openInputStream(sourceUri)?.use { input ->
+            openSource(appContext, sourceUri)?.use { input ->
                 BitmapFactory.decodeStream(
                     input,
                     null,
