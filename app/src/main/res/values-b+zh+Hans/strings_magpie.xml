@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="magpie_sync_section">Magpie 网关</string>
+  <string name="magpie_sync_title">从 Magpie 导入分组</string>
+  <string name="magpie_sync_summary_idle">点一下拉取网关目录，按供应商拆分</string>
+  <string name="magpie_sync_running">正在同步…</string>
+  <string name="magpie_sync_result">上次同步 %1$s，新增 %2$d，下线 %3$d</string>
+  <string name="magpie_sync_failed">同步失败：%1$s</string>
+  <string name="magpie_sync_need_mg">先建一个指向网关的 provider 并填 API Key</string>
+  <string name="magpie_sync_fetch_failed">网关没有响应</string>
+</resources>

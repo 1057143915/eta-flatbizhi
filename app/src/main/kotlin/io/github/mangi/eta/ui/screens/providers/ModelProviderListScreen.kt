@@ -19,6 +19,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.state.ToggleableState
@@ -27,10 +28,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.data.model.OpenAiCompatibleProviderSetting
 import io.github.mangi.eta.data.model.ProviderSetting
 import io.github.mangi.eta.data.model.ProviderSourceTypes
 import io.github.mangi.eta.data.model.typeLabel
 import io.github.mangi.eta.data.provider.BuiltinProviders
+import io.github.mangi.eta.data.provider.MagpieGroupImporter
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.components.DialogActions
@@ -38,11 +41,15 @@ import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.navigation.AppRoute
 import io.github.mangi.eta.ui.navigation.NewProviderType
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InputField
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -58,6 +65,9 @@ internal fun ModelProviderListScreen(
     val scope = rememberCoroutineScope()
     val providers by ProviderRepository.providersFlow().collectAsStateWithLifecycle(initialValue = emptyList())
     val selectedProviderId by RuntimeConfigRepository.selectedProviderIdFlow().collectAsStateWithLifecycle(initialValue = null)
+    val context = LocalContext.current
+    var magpieSummary by remember { mutableStateOf(MagpieGroupImporter.lastSummary(context)) }
+    var magpieSyncing by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var providerToDelete by remember { mutableStateOf<ProviderSetting?>(null) }
     var retainedProviderToDelete by remember { mutableStateOf<ProviderSetting?>(null) }
@@ -160,6 +170,44 @@ internal fun ModelProviderListScreen(
             }
         }
 
+        item(key = "magpie_sync") {
+            ProviderSection(title = stringResource(R.string.magpie_sync_section)) {
+                ArrowPreference(
+                    title = stringResource(R.string.magpie_sync_title),
+                    summary = when {
+                        magpieSyncing -> stringResource(R.string.magpie_sync_running)
+                        magpieSummary == null -> stringResource(R.string.magpie_sync_summary_idle)
+                        magpieSummary?.error != null -> {
+                            val code = magpieSummary?.error
+                            val label = when (code) {
+                                "missing-mg" -> stringResource(R.string.magpie_sync_need_mg)
+                                "fetch-failed" -> stringResource(R.string.magpie_sync_fetch_failed)
+                                else -> code.orEmpty()
+                            }
+                            stringResource(R.string.magpie_sync_failed, label)
+                        }
+                        else -> stringResource(
+                            R.string.magpie_sync_result,
+                            formatSyncTime(magpieSummary?.at ?: 0L),
+                            magpieSummary?.added ?: 0,
+                            magpieSummary?.offline ?: 0,
+                        )
+                    },
+                    onClick = {
+                        if (!magpieSyncing) {
+                            scope.launch {
+                                magpieSyncing = true
+                                runCatching { MagpieGroupImporter.syncNow(context) }
+                                magpieSummary = MagpieGroupImporter.lastSummary(context)
+                                magpieSyncing = false
+                                RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
+                            }
+                        }
+                    },
+                )
+            }
+        }
+
         item(key = "list_section") {
             ProviderSection(title = pluralStringResource(R.plurals.provider_configured_count, filteredProviders.size, filteredProviders.size)) {
                 if (filteredProviders.isEmpty()) {
@@ -195,6 +243,17 @@ internal fun ModelProviderListScreen(
                                     RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
                                 }
                             },
+                            onToggleEnabled = if (provider.id.startsWith("magpie-")) {
+                                { enabled ->
+                                    scope.launch {
+                                        (provider as? OpenAiCompatibleProviderSetting)?.let { current ->
+                                            ProviderRepository.updateProvider(current.copy(isEnabled = enabled))
+                                        }
+                                    }
+                                }
+                            } else {
+                                null
+                            },
                         )
                     }
                 }
@@ -228,6 +287,7 @@ private fun ProviderListItem(
     onOpen: () -> Unit,
     onDelete: (() -> Unit)?,
     onSelect: () -> Unit,
+    onToggleEnabled: ((Boolean) -> Unit)? = null,
 ) {
     val opacity = if (provider.isEnabled) 1f else 0.6f
     val subtitle = listOfNotNull(
@@ -244,6 +304,12 @@ private fun ProviderListItem(
             .graphicsLayer { alpha = opacity },
         startAction = { ProviderIcon(provider) },
         endActions = {
+            if (onToggleEnabled != null) {
+                Switch(
+                    checked = provider.isEnabled,
+                    onCheckedChange = onToggleEnabled,
+                )
+            }
             Checkbox(
                 state = ToggleableState(isSelected),
                 onClick = if (provider.isEnabled) onSelect else null,
@@ -284,3 +350,7 @@ private fun ProviderListItem(
         )
     }
 }
+
+/** 同步时间展示：HH:mm，未同步过给占位。 */
+private fun formatSyncTime(at: Long): String =
+    if (at <= 0L) "--:--" else SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(at))

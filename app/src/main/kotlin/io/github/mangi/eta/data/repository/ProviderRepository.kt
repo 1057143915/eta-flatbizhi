@@ -114,6 +114,20 @@ internal object ProviderRepository {
         )
     }
 
+    /**
+     * 按 modelId 增量写回模型行（Magpie 目录同步用）：
+     * 只 upsert，不删除已下线行——下线模型由调用侧把 `isEnabled` 置 0，历史会话仍可解析 model_id。
+     */
+    internal suspend fun applyModelsIncremental(provider: ProviderSetting, models: List<Model>) {
+        val refreshed = when (provider) {
+            is OpenAiCompatibleProviderSetting -> provider.copy(models = models)
+            is AnthropicProviderSetting -> provider.copy(models = models)
+            is GeminiProviderSetting -> provider.copy(models = models)
+            is CustomProviderSetting -> provider.copy(models = models)
+        }
+        dao().upsertModels(refreshed.toModelEntities())
+    }
+
     suspend fun deleteProvider(id: String) {
         val deleted = mutationMutex.withLock {
             val provider = providerById(id) ?: return@withLock false

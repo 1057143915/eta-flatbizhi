@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="magpie_sync_section">Magpie gateway</string>
+  <string name="magpie_sync_title">Import groups from Magpie</string>
+  <string name="magpie_sync_summary_idle">Fetch the gateway catalog and split it by vendor</string>
+  <string name="magpie_sync_running">Syncing…</string>
+  <string name="magpie_sync_result">Last sync %1$s, added %2$d, offline %3$d</string>
+  <string name="magpie_sync_failed">Sync failed: %1$s</string>
+  <string name="magpie_sync_need_mg">Create a gateway provider with an API key first</string>
+  <string name="magpie_sync_fetch_failed">Gateway not responding</string>
+</resources>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="magpie_sync_section">Magpie 閘道</string>
+  <string name="magpie_sync_title">從 Magpie 匯入分組</string>
+  <string name="magpie_sync_summary_idle">點一下抓取閘道目錄，按供應商拆分</string>
+  <string name="magpie_sync_running">正在同步…</string>
+  <string name="magpie_sync_result">上次同步 %1$s，新增 %2$d，下線 %3$d</string>
+  <string name="magpie_sync_failed">同步失敗：%1$s</string>
+  <string name="magpie_sync_need_mg">先建一個指向閘道的 provider 並填 API Key</string>
+  <string name="magpie_sync_fetch_failed">閘道沒有回應</string>
+</resources>

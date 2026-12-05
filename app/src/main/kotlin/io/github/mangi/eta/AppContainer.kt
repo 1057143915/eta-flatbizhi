@@ -13,6 +13,7 @@ import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
 import io.github.mangi.eta.data.repository.LinuxEnvironmentSettingsRepository
 import io.github.mangi.eta.data.repository.McpServerRepository
 import io.github.mangi.eta.data.repository.ProviderRepository
+import io.github.mangi.eta.data.provider.MagpieGroupImporter
 import io.github.mangi.eta.data.repository.ScheduledTaskRepository
 import io.github.mangi.eta.ui.app.PredictiveBackController
 import kotlinx.coroutines.CancellationException
@@ -63,6 +64,10 @@ internal class AppContainer(
     }
 
     private fun scheduleBackgroundWarmup() {
+        // Magpie 分组目录的冷启动同步：内部按 6 小时节流，失败静默、自带退避重试
+        applicationScope.launch {
+            runCatching { MagpieGroupImporter.syncIfDue(appContext) }
+        }
         applicationScope.launch {
             TerminalRuntime.backgroundJobs(appContext).resume()
         }
