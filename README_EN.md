@@ -1,3 +1,29 @@
+# Eta Flat
+
+> **Fork & License Notice (GNU GPL v3.0)**
+>
+> **Eta Flat** is an **unofficial third-party modified fork** of **[Mangi-11/Eta](https://github.com/Mangi-11/Eta)** by [@Mangi-11](https://github.com/Mangi-11) (latest modifications: 2026-12). In accordance with the **GNU General Public License v3.0** ([LICENSE](LICENSE)), all upstream copyright notices are preserved and full modified source code and build scripts are published in this repository.
+>
+> - **Support Boundary**: Modifications in Eta Flat are maintained independently in this fork and are not affiliated with upstream. **Please report Eta Flat issues here instead of upstream `Mangi-11/Eta`.** (Note: in-app About links for feedback/updates currently still point upstream.)
+
+### Key Changes Over Upstream
+
+- **Flat Minimal UI (`FlatMinimal`)**: Redesigned flat chat shell, slim expandable pill composer, Grok-style compact sidebar dock, and searchable settings without offscreen glass blur sampling overhead.
+- **Chat Wallpaper & Message Surfaces**: Solid colors, gradient presets, and custom wallpapers with adjustable blur and translucent card opacity.
+- **Rich Markdown & Live Task Progress**: Native line/bar/donut charts, offline Mermaid preview, interactive form cards, editable document blocks, image grids, and collapsible live task progress bar.
+- **Chat UX & Timestamps (v4.1.0)**: Direct 2-step text-selection **"Quote & Ask"**, unified message action sheet, and optional message timestamps (`Room v31 → v32` migration).
+- **Experimental QuickJS-NG Plugin Runtime (v4.1.0)**: Embedded `arm64-v8a` QuickJS-NG sandbox with `.etaplugin` / `.zip` import and AI-assisted plugin staging with explicit user confirmation.
+- **Coexist Build Variant**: `io.github.mangi.eta.coexist` (`Eta Flat` launcher label) installs side-by-side with upstream `Eta`.
+
+### Additional Third-Party Components & Native Source
+
+- **[QuickJS-NG](https://github.com/quickjs-ng/quickjs)** (MIT License, [quickjs-ng-MIT.txt](app/src/main/assets/licenses/quickjs-ng-MIT.txt)): Prebuilt [libeta_quickjs.so](app/src/main/jniLibs/arm64-v8a/libeta_quickjs.so) is compiled from upstream commit `6ec23107805f2bec02cd06d70eceee037c6095b9` plus [eta_quickjs_jni.c](scripts/native/quickjs/eta_quickjs_jni.c), reproducible via [build-quickjs-native.ps1](scripts/build-quickjs-native.ps1).
+- **[Mermaid](https://github.com/mermaid-js/mermaid)** (MIT License, [mermaid-MIT.txt](app/src/main/assets/licenses/mermaid-MIT.txt)): Offline bundle under [app/src/main/assets/mermaid/](app/src/main/assets/mermaid/).
+
+---
+
+Original upstream **[Mangi-11/Eta](https://github.com/Mangi-11/Eta)** documentation follows below:
+
 # Eta
 
 [简体中文](README.md) | **English**

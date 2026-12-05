@@ -6,10 +6,10 @@
 
 ## 1. 项目定位与 Git 工作流
 
-- **项目说明**：基于 `Mangi-11/Eta`（`v4.0.0`）魔改的极简扁平 UI、聊天背景自定义、原生富格式渲染与实时任务清单客户端（桌面显示名 `Eta Flat`）。
+- **项目说明**：基于 `Mangi-11/Eta`（`v4.0.0`）持续演进（当前 `v4.1.0`）的极简扁平 UI、聊天背景自定义、原生富格式渲染、轻量 QuickJS-NG 插件底座与实时任务清单客户端（桌面显示名 `Eta Flat`）。
 - **活跃主开发分支**：`feat/chat-flat-rich-ui`（远端默认分支）。
 - **远端仓库布局**：
-  - `origin`：`https://github.com/w3139808284-sys/eta-flat.git`（私人仓库，所有新增功能提交与推送均指向此处）
+  - `origin`：`https://github.com/w3139808284-sys/eta-flat.git`（Eta Flat 公开衍生仓库，所有新增功能提交与推送均指向此处）
   - `upstream`：`https://github.com/Mangi-11/Eta.git`（上游原作者仓库，可按需 `git fetch upstream` 同步原版修复）
 - **敏感文件安全红线**：
   - 根目录 `eta-personal-release.jks`、`keystore.properties`、`local.properties` 已由 `.gitignore` 严格忽略。
@@ -17,42 +17,42 @@
 
 ---
 
-## 2. 本机构建环境与常用命令（Windows PowerShell）
+## 2. 构建环境与常用命令（Windows PowerShell）
 
-执行 Gradle 或 Git 推送前，务必显式配置以下环境变量：
+执行 Gradle 或原生构建前，请按本机实际工具链位置配置对应环境变量（若使用本地代理拉取依赖，可自行配置 `HTTP_PROXY` / `HTTPS_PROXY`）：
 
 ```powershell
-Set-Location 'D:\DSH-Work\Eta'
-$env:JAVA_HOME = 'D:\AntigravityWork\tools\jdk-25\jdk-25.0.5.1+2'
-$env:GRADLE_USER_HOME = 'D:\AntigravityWork\tools\gradle-home'
-$env:HTTP_PROXY = 'http://127.0.0.1:7890'
-$env:HTTPS_PROXY = 'http://127.0.0.1:7890'
+Set-Location '<path-to-repo>'
+$env:JAVA_HOME = '<path-to-jdk-25>'
+$env:GRADLE_USER_HOME = '<path-to-gradle-home>' # 若需指定自定义 Gradle 缓存目录
+$env:ANDROID_HOME = '<path-to-android-sdk>'     # 或在未追踪的 local.properties 中设置 sdk.dir
+$env:ANDROID_NDK_HOME = '<path-to-android-ndk-r27c>' # 仅重编 libeta_quickjs.so 时需要
 ```
 
-- **为什么必须指定 `GRADLE_USER_HOME`**：系统默认环境变量指向 `D:\cache\gradle`，而预热完整的 Gradle 9.9.2 及全量依赖缓存位于 `D:\AntigravityWork\tools\gradle-home`。未切换会导致冷启动缓慢重拉依赖甚至 TLS 超时。
-- **Android SDK / 工具路径**：
-  - SDK：`D:\AntigravityWork\tools\android-sdk`（`build-tools\36.0.0\` 含 `apksigner.bat`、`aapt2.exe`）
-  - ADB：`D:\platform-tools-latest-windows\platform-tools\adb.exe`
 - **Gradle 构建产物命令**：
-  - **主力机共存正式版（推荐，约 9.7 MB）**：
+  - **主力机共存正式版（推荐，约 10.3 MB）**：
     `.\gradlew.bat :app:assembleCoexist`
-    输出 `app\build\outputs\apk\coexist\Eta-v4.0.0-coexist.apk`（包名 `io.github.mangi.eta.coexist`，桌面名 `Eta Flat`，自动读取本地 `keystore.properties` 个人签名，开启 R8 混淆与资源裁剪，仅保留 `arm64-v8a`）。
+    输出 `app\build\outputs\apk\coexist\Eta-v4.1.0-coexist.apk`（包名 `io.github.mangi.eta.coexist`，桌面名 `Eta Flat`，自动读取本地 `keystore.properties` 签名或 `ETA_RELEASE_*` 环境变量，开启 R8 混淆与资源裁剪，仅保留 `arm64-v8a`）。
   - **主线包名正式版**：
     `.\gradlew.bat :app:assembleRelease`
-    输出 `app\build\outputs\apk\release\Eta-v4.0.0.apk`（包名 `io.github.mangi.eta`，若本地无 `keystore.properties` 且未设 `ETA_RELEASE_*` 环境变量则自动回退 `debug` 签名）。
+    输出 `app\build\outputs\apk\release\Eta-v4.1.0.apk`（包名 `io.github.mangi.eta`，若本地无 `keystore.properties` 且未设 `ETA_RELEASE_*` 环境变量则自动回退 `debug` 签名）。
   - **Debug 调试版**：
     `.\gradlew.bat :app:assembleDebug`（包名 `io.github.mangi.eta.dev`，桌面名 `Eta Dev`，未开启 R8 压缩）。
+- **原生 QuickJS-NG 引擎重编（可选）**：
+  - `libeta_quickjs.so` 由上游 `quickjs-ng`（commit `6ec23107805f2bec02cd06d70eceee037c6095b9`）与 `scripts/native/quickjs/eta_quickjs_jni.c` 编译而成，已预先内置于 `app/src/main/jniLibs/arm64-v8a/libeta_quickjs.so`。如需重新编译，可拉取对应源码后通过 `-NdkPath` / `-QuickJsDir` 参数调用 `scripts/build-quickjs-native.ps1`。
 - **定向单元测试命令（推荐验收基线）**：
   ```powershell
   .\gradlew.bat :app:testDebugUnitTest `
     --tests "io.github.mangi.eta.ui.*" `
     --tests "io.github.mangi.eta.data.model.ChatBackgroundSettingsTest" `
+    --tests "io.github.mangi.eta.data.db.EtaDatabaseMigrationTest" `
+    --tests "io.github.mangi.eta.agent.plugin.*" `
     --tests "io.github.mangi.eta.agent.tasklist.*" `
     --tests "io.github.mangi.eta.agent.model.AgentPromptBuilderTest" `
     --tests "io.github.mangi.eta.agent.virtualdisplay.CanvasRoutingPolicyTest"
   ```
-  > 注：Windows 宿主机直接跑无过滤全量 `:app:testDebugUnitTest` 时，约 84 个依赖 Linux POSIX 权限、root shell、符号链接或本地终端的测试用例会因宿主机系统差异失败。汇报测试结果时须如实说明测试范围。
-- **Git 推送鉴权提示**：若 `git push` 遇到 Windows GCM 多账号交互阻塞，设置 `$env:GCM_INTERACTIVE='never'`、`$env:GIT_TERMINAL_PROMPT='0'` 并使用 `git -c credential.username=w3139808284-sys push origin feat/chat-flat-rich-ui`。
+  > 注：Windows 宿主机直接跑无过滤全量 `:app:testDebugUnitTest` 时，部分依赖 Linux POSIX 权限、root shell、符号链接或本地终端的测试用例会因宿主机系统差异失败。汇报测试结果时须如实说明测试范围。
+- **Git 推送鉴权提示**：若在 Windows 下遇到 Git Credential Manager 多账号交互阻塞，可临时设置 `$env:GCM_INTERACTIVE='never'`、`$env:GIT_TERMINAL_PROMPT='0'` 并通过 `git -c credential.username=<your-github-username> push origin feat/chat-flat-rich-ui` 指定凭据账号。
 
 ---
 
@@ -87,6 +87,13 @@ $env:HTTPS_PROXY = 'http://127.0.0.1:7890'
 - 构建配置：`app/build.gradle.kts`
 - 共存桌面名称（`Eta Flat`）：`app/src/coexist/res/values/strings.xml`、`values-b+zh+Hans/strings.xml`、`values-b+zh+Hant/strings.xml`
 - 动态权限/Provider 与虚拟屏自包名兼容：`app/src/main/AndroidManifest.xml`、`agent/virtualdisplay/CanvasRoutingPolicy.kt`
+
+### 3.6 QuickJS-NG 插件底座、划选追问与消息时间（v4.1.0）
+- 原生 JS 沙盒与桥接：`scripts/native/quickjs/eta_quickjs_jni.c`、`scripts/build-quickjs-native.ps1`、`agent/plugin/js/`
+- 插件包模型、管理、确认安装与工具目录：`agent/plugin/model/`、`agent/plugin/runtime/`、`agent/plugin/tool/`、`app/src/main/assets/builtin_skills/plugin-builder/SKILL.md`
+- 插件界面与状态：`ui/screens/plugins/`、`ui/components/plugin/`、`ui/state/AgentPluginsStore.kt`
+- 两步划选“引用追问”与统一消息操作面板：`ui/components/chat/ChatMessageFormatting.kt`、`ChatMessageActionSheet.kt`、`ChatMessageItem.kt`、`AgentChatInputBar.kt`
+- 消息时间开关与数据库升级：`data/db/EtaDatabase.kt`（`v31 → v32` 新增 `created_at`）、`data/model/AppearanceSettings.kt`、`ui/screens/settings/AppearanceSettingsScreen.kt`
 
 ---
 

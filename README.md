@@ -1,3 +1,30 @@
+# Eta Flat
+
+> [!IMPORTANT]
+> **衍生项目与开源协议声明（GNU GPL v3.0）**
+>
+> 本仓库 **Eta Flat** 是基于原作者 [@Mangi-11](https://github.com/Mangi-11) 的开源项目 **[Mangi-11/Eta](https://github.com/Mangi-11/Eta)** 开发的**第三方非官方衍生修改版**（最近修改日期：2026-12），保留原作者全部版权声明并继续依据 **GNU General Public License v3.0（[LICENSE](LICENSE)）** 公开发布完整修改后源码与构建脚本。
+>
+> - **责任与反馈边界**：本衍生分支的所有 UI 调整、新增功能与打包变体均由本仓库独立维护，与上游作者无关。**使用 Eta Flat 遇到的问题请反馈至本仓库，切勿向上游 `Mangi-11/Eta` 提交 Issue。**（说明：应用内「关于 → 问题反馈 / 检查更新」暂仍指向上游仓库，敬请留意。）
+
+### 相对上游原版的主要修改
+
+- **极简扁平界面（FlatMinimal）**：重构对话主界面、胶囊式可扩展输入栏、Grok 风格极简侧边栏停靠栏与可搜索扁平设置页；扁平模式下跳过全屏毛玻璃离屏采样，专注轻量化与流畅帧率。
+- **自定义聊天背景与消息质感**：支持纯色、渐变预设及自定义壁纸，支持背景模糊度与消息卡片透明度调节。
+- **原生富格式 Markdown 与实时任务清单**：增强折线/柱状/环形图表、离线 Mermaid 预览、交互表单、可编辑文档块、图集网格以及底部可折叠实时任务进度条。
+- **交互细节增强（v4.1.0）**：支持聊天消息正文长按直接划选文字 **「引用追问」**、统一消息底部操作菜单，以及可选的**消息发送时间显示**（Room 数据库 `v31 → v32` 无损迁移）。
+- **实验性 QuickJS-NG 轻量插件底座（v4.1.0）**：内置 `arm64-v8a` QuickJS-NG 沙盒引擎，支持 `.etaplugin` / `.zip` 导入与 AI 辅助生成并经由确认卡片安装。
+- **独立共存变体（`coexist`）**：新增 `io.github.mangi.eta.coexist`（桌面显示名 `Eta Flat`），可与上游原版 `Eta` 同机共存安装；主线核心架构与 `ETA_PACKAGE` 约束保持兼容，详见 [AGENTS.md](AGENTS.md)。
+
+### 新增第三方组件与原生库源码说明
+
+- **[QuickJS-NG](https://github.com/quickjs-ng/quickjs)**（MIT License，许可文件见 [quickjs-ng-MIT.txt](app/src/main/assets/licenses/quickjs-ng-MIT.txt)）：预编译原生库 [libeta_quickjs.so](app/src/main/jniLibs/arm64-v8a/libeta_quickjs.so) 基于上游 commit `6ec23107805f2bec02cd06d70eceee037c6095b9` 与本地 JNI 桥接源码 [eta_quickjs_jni.c](scripts/native/quickjs/eta_quickjs_jni.c) 编译而成，可通过 [build-quickjs-native.ps1](scripts/build-quickjs-native.ps1) 完整复现。
+- **[Mermaid](https://github.com/mermaid-js/mermaid)**（MIT License，许可文件见 [mermaid-MIT.txt](app/src/main/assets/licenses/mermaid-MIT.txt)）：离线图渲染脚本位于 [app/src/main/assets/mermaid/](app/src/main/assets/mermaid/)。
+
+---
+
+以下为上游 **[Mangi-11/Eta](https://github.com/Mangi-11/Eta)** 原始说明文档：
+
 # Eta
 
 **简体中文** | [English](README_EN.md)
@@ -73,7 +100,34 @@ Eta 对标手机厂商预装的一方系统助手，围绕 Android 系统服务�
 - **记忆与扩展**：支持 `MEMORY.md` 长期记忆、GitHub / ZIP 安装 Skills 与 Streamable HTTP MCP 远程工具。
 - **日常体验**：支持运行中排队与实时插话（Steer）、对话分支、原生 LaTeX 数学公式渲染、基于 **Miuix** 的原生质感界面与简/繁/英三语界面。
 
-## Eta 的定位
+## Eta Flat
+
+> [!IMPORTANT]
+> **衍生项目与开源协议声明（GNU GPL v3.0）**
+>
+> 本仓库 **Eta Flat** 是基于原作者 [@Mangi-11](https://github.com/Mangi-11) 的开源项目 **[Mangi-11/Eta](https://github.com/Mangi-11/Eta)** 开发的**第三方非官方衍生修改版**（最近修改日期：2026-12），保留原作者全部版权声明并继续依据 **GNU General Public License v3.0（[LICENSE](LICENSE)）** 公开发布完整修改后源码与构建脚本。
+>
+> - **责任与反馈边界**：本衍生分支的所有 UI 调整、新增功能与打包变体均由本仓库独立维护，与上游作者无关。**使用 Eta Flat 遇到的问题请反馈至本仓库，切勿向上游 `Mangi-11/Eta` 提交 Issue。**（说明：应用内「关于 → 问题反馈 / 检查更新」暂仍指向上游仓库，敬请留意。）
+
+### 相对上游原版的主要修改
+
+- **极简扁平界面（FlatMinimal）**：重构对话主界面、胶囊式可扩展输入栏、Grok 风格极简侧边栏停靠栏与可搜索扁平设置页；扁平模式下跳过全屏毛玻璃离屏采样，专注轻量化与流畅帧率。
+- **自定义聊天背景与消息质感**：支持纯色、渐变预设及自定义壁纸，支持背景模糊度与消息卡片透明度调节。
+- **原生富格式 Markdown 与实时任务清单**：增强折线/柱状/环形图表、离线 Mermaid 预览、交互表单、可编辑文档块、图集网格以及底部可折叠实时任务进度条。
+- **交互细节增强（v4.1.0）**：支持聊天消息正文长按直接划选文字 **「引用追问」**、统一消息底部操作菜单，以及可选的**消息发送时间显示**（Room 数据库 `v31 → v32` 无损迁移）。
+- **实验性 QuickJS-NG 轻量插件底座（v4.1.0）**：内置 `arm64-v8a` QuickJS-NG 沙盒引擎，支持 `.etaplugin` / `.zip` 导入与 AI 辅助生成并经由确认卡片安装。
+- **独立共存变体（`coexist`）**：新增 `io.github.mangi.eta.coexist`（桌面显示名 `Eta Flat`），可与上游原版 `Eta` 同机共存安装；主线核心架构与 `ETA_PACKAGE` 约束保持兼容，详见 [AGENTS.md](AGENTS.md)。
+
+### 新增第三方组件与原生库源码说明
+
+- **[QuickJS-NG](https://github.com/quickjs-ng/quickjs)**（MIT License，许可文件见 [quickjs-ng-MIT.txt](app/src/main/assets/licenses/quickjs-ng-MIT.txt)）：预编译原生库 [libeta_quickjs.so](app/src/main/jniLibs/arm64-v8a/libeta_quickjs.so) 基于上游 commit `6ec23107805f2bec02cd06d70eceee037c6095b9` 与本地 JNI 桥接源码 [eta_quickjs_jni.c](scripts/native/quickjs/eta_quickjs_jni.c) 编译而成，可通过 [build-quickjs-native.ps1](scripts/build-quickjs-native.ps1) 完整复现。
+- **[Mermaid](https://github.com/mermaid-js/mermaid)**（MIT License，许可文件见 [mermaid-MIT.txt](app/src/main/assets/licenses/mermaid-MIT.txt)）：离线图渲染脚本位于 [app/src/main/assets/mermaid/](app/src/main/assets/mermaid/)。
+
+---
+
+以下为上游 **[Mangi-11/Eta](https://github.com/Mangi-11/Eta)** 原始说明文档：
+
+# Eta 的定位
 
 目前的手机端 AI 工具大致走向两个方向：
 
