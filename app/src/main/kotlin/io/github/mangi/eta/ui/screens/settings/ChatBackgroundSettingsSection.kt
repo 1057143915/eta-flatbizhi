@@ -53,7 +53,6 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.ChatBackgroundSettings
 import io.github.mangi.eta.data.model.ChatBackgroundType
 import io.github.mangi.eta.data.model.ChatMessageSurfaceStyle
-import io.github.mangi.eta.data.model.ChatWallpaperRotation
 import io.github.mangi.eta.ui.components.chat.shell.ChatBackgroundLayer
 import io.github.mangi.eta.ui.components.chat.shell.ChatBackgroundPreset
 import io.github.mangi.eta.ui.components.chat.shell.ChatBackgroundPresets
