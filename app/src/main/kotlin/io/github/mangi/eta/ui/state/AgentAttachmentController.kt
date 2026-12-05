@@ -8,6 +8,7 @@ import android.widget.Toast
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.device.AgentFileReferenceGateway
 import io.github.mangi.eta.agent.media.AgentImageCodec
+import io.github.mangi.eta.agent.media.PickedMediaResolver
 import io.github.mangi.eta.agent.model.AgentFileReference
 import io.github.mangi.eta.agent.model.AgentFileReferenceKind
 import io.github.mangi.eta.agent.model.AgentFileReferencePolicy
@@ -46,12 +47,29 @@ internal class AgentAttachmentController(
 
     fun attachImage(uri: String) {
         scope.launch(Dispatchers.IO) {
+            var effectiveUri = uri
             try {
-                val staged = AgentImageCodec.stageAttachment(
+                var staged = AgentImageCodec.stageAttachment(
                     context = appContext,
                     value = uri,
                     source = "user_attach",
                 )
+                // Photo Picker 的临时授权可能被定制 ROM 的 result 投递异常吞掉；
+                // 用 media id 换回 MediaStore Uri 再试一次（走应用自己的存储权限）。
+                if (staged is AgentImageCodec.StageResult.InvalidImage) {
+                    val fallback = PickedMediaResolver.resolveFallback(appContext, Uri.parse(uri))
+                    if (fallback != null) {
+                        val retried = AgentImageCodec.stageAttachment(
+                            context = appContext,
+                            value = fallback.toString(),
+                            source = "user_attach",
+                        )
+                        if (retried is AgentImageCodec.StageResult.Success) {
+                            effectiveUri = fallback.toString()
+                            staged = retried
+                        }
+                    }
+                }
                 val image = when (staged) {
                     is AgentImageCodec.StageResult.Success -> staged.image
                     AgentImageCodec.StageResult.InsufficientStorage -> {
@@ -100,7 +118,7 @@ internal class AgentAttachmentController(
                     updateCurrentConversation(home.copy(pendingImages = home.pendingImages + pending), true)
                 }
             } finally {
-                val selectedUri = Uri.parse(uri)
+                val selectedUri = Uri.parse(effectiveUri)
                 if (selectedUri.scheme == ContentResolver.SCHEME_CONTENT) {
                     runCatching {
                         appContext.contentResolver.releasePersistableUriPermission(
