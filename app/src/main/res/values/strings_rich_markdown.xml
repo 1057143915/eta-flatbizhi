@@ -75,7 +75,6 @@
     <string name="chat_bg_folder_empty">No subfolder here</string>
     <string name="chat_bg_folder_counting">Counting images…</string>
     <string name="chat_bg_folder_count">%1$d images</string>
-    <string name="chat_bg_reroll">Another one</string>
     <string name="chat_bg_on_entry">Change on entry</string>
     <string name="chat_bg_on_entry_detail">Pick a new one when back to chat</string>
     <string name="chat_bg_on_timer">Change on timer</string>

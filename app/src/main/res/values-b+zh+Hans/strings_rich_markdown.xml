@@ -75,7 +75,6 @@
     <string name="chat_bg_folder_empty">这个目录下没有子文件夹</string>
     <string name="chat_bg_folder_counting">正在统计图片…</string>
     <string name="chat_bg_folder_count">%1$d 张图片</string>
-    <string name="chat_bg_reroll">换一张</string>
     <string name="chat_bg_on_entry">每次进入换一张</string>
     <string name="chat_bg_on_entry_detail">回到聊天页时重新随机</string>
     <string name="chat_bg_on_timer">定时换</string>

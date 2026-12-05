@@ -75,7 +75,6 @@
     <string name="chat_bg_folder_empty">這個資料夾下沒有子資料夾</string>
     <string name="chat_bg_folder_counting">正在統計圖片…</string>
     <string name="chat_bg_folder_count">%1$d 張圖片</string>
-    <string name="chat_bg_reroll">換一張</string>
     <string name="chat_bg_on_entry">每次進入換一張</string>
     <string name="chat_bg_on_entry_detail">回到聊天頁時重新隨機</string>
     <string name="chat_bg_on_timer">定時換</string>
