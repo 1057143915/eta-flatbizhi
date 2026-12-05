@@ -19,6 +19,16 @@
       "hasReferences": false,
       "hasAssets": false,
       "hasEvals": false
+    },
+    {
+      "id": "plugin-builder",
+      "name": "plugin-builder",
+      "description": "创建、修复 Eta Flat 原生插件，或将外部插件包（dsh-Go / Operit ToolPkg）移植适配为 .etaplugin 格式。在用户要求新建插件、修改插件、移植外部插件或修复报错插件时使用。",
+      "assetPath": "builtin_skills/plugin-builder",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false
     }
   ]
 }

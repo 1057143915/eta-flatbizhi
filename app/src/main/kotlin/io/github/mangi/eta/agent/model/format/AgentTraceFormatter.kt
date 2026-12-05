@@ -115,6 +115,9 @@ internal class AgentTraceFormatter {
             "skills_list_curated" -> AppStrings.get(R.string.trace_arg_skills_list_curated, "浏览精选技能")
             "skills_inspect_github" -> AppStrings.get(R.string.trace_arg_skills_inspect_github, "查看技能详情")
             "skills_install_from_github" -> AppStrings.get(R.string.trace_arg_skills_install_from_github, "安装技能")
+            "plugin_list" -> "查看已安装插件"
+            "plugin_validate" -> "校验插件代码与规范"
+            "plugin_stage_install" -> "打包暂存插件待确认"
             else -> {
                 val label = DEVICE_ACTION_LABELS[toolCall.name]?.resolve()
                     ?: AgentPhoneToolCatalog.entries.firstOrNull { it.name == toolCall.name }?.title

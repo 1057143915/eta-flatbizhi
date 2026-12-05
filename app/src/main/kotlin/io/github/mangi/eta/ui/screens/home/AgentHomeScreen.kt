@@ -12,12 +12,14 @@ import io.github.mangi.eta.ui.components.chat.AgentConversationLoadState
 import io.github.mangi.eta.ui.components.LocalRoleplayChat
 import io.github.mangi.eta.ui.components.LocalAgentBrowserSession
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
+import io.github.mangi.eta.agent.plugin.model.PendingPluginInstall
 import io.github.mangi.eta.ui.components.chat.chatConversationCompositionKey
 import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
 import io.github.mangi.eta.ui.model.AgentHomeAction
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
 import io.github.mangi.eta.ui.model.roleplayChatUi
+import io.github.mangi.eta.ui.state.PluginMessageActionEntry
 
 /**
  * AgentChatHome：首屏为聊天主舞台。
@@ -37,6 +39,12 @@ internal fun AgentHomeScreen(
     isDrawerOpen: Boolean = false,
     isBranching: Boolean = false,
     topInset: Dp = 0.dp,
+    pendingPluginInstall: PendingPluginInstall? = null,
+    pendingPluginInstallBusy: Boolean = false,
+    onConfirmPluginInstall: (String) -> Unit = {},
+    onDismissPluginInstall: (String) -> Unit = {},
+    pluginMessageActions: List<PluginMessageActionEntry> = emptyList(),
+    onRunPluginMessageAction: (PluginMessageActionEntry, String, String, String) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     // key 内保持完整分支，避免提前返回遗留无法转换为 DEX 的编译器标记。
@@ -60,6 +68,12 @@ internal fun AgentHomeScreen(
                     messages = state.messages,
                     modelPickerState = modelPickerState,
                     topInset = topInset,
+                    pendingPluginInstall = pendingPluginInstall,
+                    pendingPluginInstallBusy = pendingPluginInstallBusy,
+                    onConfirmPluginInstall = onConfirmPluginInstall,
+                    onDismissPluginInstall = onDismissPluginInstall,
+                    pluginMessageActions = pluginMessageActions,
+                    onRunPluginMessageAction = onRunPluginMessageAction,
                     isCompacting = state.isCompacting,
                     isBranching = isBranching,
                     input = state.input,
@@ -72,6 +86,7 @@ internal fun AgentHomeScreen(
                     inputSyncVersion = state.inputSyncVersion,
                     focusInputOnSync = state.focusInputOnSync,
                     messageEdit = state.messageEdit,
+                    quotedMessage = state.quotedMessage,
                     onReasoningEffortChange = { onAction(AgentHomeAction.ReasoningEffortChanged(it)) },
                     onCompactContext = { onAction(AgentHomeAction.CompactContext) },
                     canCompactContext = state.canCompactContext,
@@ -90,6 +105,8 @@ internal fun AgentHomeScreen(
                     onRemoveFileReference = { id -> onAction(AgentHomeAction.RemoveFileReference(id)) },
                     onEditMessage = { id -> onAction(AgentHomeAction.EditMessage(id)) },
                     onCancelMessageEdit = { onAction(AgentHomeAction.CancelMessageEdit) },
+                    onQuoteMessage = { id, role, text -> onAction(AgentHomeAction.QuoteMessage(id, role, text)) },
+                    onClearQuotedMessage = { onAction(AgentHomeAction.ClearQuotedMessage) },
                     onDeleteMessage = { id -> onAction(AgentHomeAction.DeleteMessage(id)) },
                     onRegenerateMessage = { id -> onAction(AgentHomeAction.RegenerateMessage(id)) },
                     onBranchMessage = { id ->

@@ -1530,4 +1530,17 @@
   <string name="scheduled_notification_gui_ready_title">定时任务就绪：%1$s</string>
   <string name="scheduled_action_run_now">立即试跑</string>
   <string name="scheduled_action_stop">停止运行</string>
+  <string name="route_plugins">插件</string>
+  <string name="route_plugin_detail">插件详情</string>
+  <string name="route_plugin_panel">插件面板</string>
+  <string name="appearance_show_message_timestamp">显示消息时间</string>
+  <string name="appearance_show_message_timestamp_summary">在聊天消息上显示发送或回复时间</string>
+  <string name="chat_action_quote_follow_up">引用追问</string>
+  <string name="chat_action_more">更多</string>
+  <string name="chat_action_share">分享</string>
+  <string name="chat_action_regenerate_summary">重新生成本条回复</string>
+  <string name="chat_action_branch_summary">在新对话中继续，原对话不变</string>
+  <string name="chat_quote_role_user">引用我的消息</string>
+  <string name="chat_quote_role_assistant">引用回复</string>
+  <string name="chat_quote_clear">取消引用</string>
 </resources>

@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.ImportContacts
 import androidx.compose.material.icons.rounded.Info
@@ -533,6 +534,7 @@ private fun SettingsPageContent(
     val conversationTitleSettingsTitle = stringResource(R.string.conversation_title_settings_title)
     val memoryTitle = stringResource(R.string.ui_memory_b55ff5)
     val skillsTitle = stringResource(R.string.route_skills)
+    val pluginsTitle = stringResource(R.string.route_plugins)
     val mcpTitle = stringResource(R.string.route_mcp_servers)
     val subagentsTitle = stringResource(R.string.ui_misc_route_subagents)
     val charactersTitle = stringResource(R.string.conversation_dock_characters)
@@ -663,6 +665,13 @@ private fun SettingsPageContent(
                             title = skillsTitle,
                             startAction = { SettingsIcon(Icons.Rounded.ImportContacts) },
                             onClick = { onNavigate(AppRoute.Skills) },
+                        )
+                    },
+                    SettingsRowSpec(listOf(pluginsTitle)) {
+                        ArrowPreference(
+                            title = pluginsTitle,
+                            startAction = { SettingsIcon(Icons.Rounded.Extension) },
+                            onClick = { onNavigate(AppRoute.Plugins) },
                         )
                     },
                     SettingsRowSpec(listOf(mcpTitle)) {

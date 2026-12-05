@@ -98,6 +98,7 @@ internal fun iconForTool(toolId: String): ImageVector = when (toolId) {
     "update_task_list" -> Icons.Rounded.Checklist
     "skills_list", "skills_read", "skills_read_resource",
     "skills_list_curated", "skills_inspect_github", "skills_install_from_github",
+    "plugin_list", "plugin_validate", "plugin_stage_install",
         -> Icons.Rounded.Extension
     "set_alarm", "set_timer", "list_alarms", "list_active_timers" ->
         Icons.Rounded.Alarm
@@ -143,7 +144,7 @@ internal fun iconForTool(toolId: String): ImageVector = when (toolId) {
             "note" in toolId -> Icons.AutoMirrored.Rounded.StickyNote2
             else -> Icons.Rounded.Smartphone
         }
-        toolId.startsWith("mcp_") -> Icons.Rounded.Extension
+        toolId.startsWith("mcp_") || toolId.startsWith("plugin_") -> Icons.Rounded.Extension
         else -> Icons.Rounded.Build
     }
 }

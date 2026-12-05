@@ -225,6 +225,14 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
                         update { current -> current.copy(predictiveBackEnabled = enabled) }
                     },
                 )
+                SwitchPreference(
+                    title = stringResource(R.string.appearance_show_message_timestamp),
+                    summary = stringResource(R.string.appearance_show_message_timestamp_summary),
+                    checked = appearance.showMessageTimestamp,
+                    onCheckedChange = { enabled ->
+                        update { current -> current.copy(showMessageTimestamp = enabled) }
+                    },
+                )
                 if (isRuntimeShaderSupported()) {
                     SwitchPreference(
                         title = stringResource(R.string.appearance_progressive_blur),

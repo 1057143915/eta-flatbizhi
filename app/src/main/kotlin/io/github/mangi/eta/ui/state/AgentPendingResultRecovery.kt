@@ -90,6 +90,10 @@ internal object AgentPendingResultRecovery {
                     },
                     isStreaming = false,
                     renderMarkdown = true,
+                    createdAt = (messages.getOrNull(assistantIndex) as? AgentMessageUi)
+                        ?.createdAt
+                        ?.takeIf { it > 0L }
+                        ?: System.currentTimeMillis(),
                 )
                 result.ok -> SystemNoticeMessageUi(
                     id = resultId,
@@ -139,7 +143,11 @@ internal object AgentPendingResultRecovery {
         supplements.sortedBy { it.index }.forEach { supplement ->
             val id = supplementMessageId(runId, supplement.index)
             if (updated.any { it.id == id }) return@forEach
-            val userMessage = UserMessageUi(id = id, content = supplement.text)
+            val userMessage = UserMessageUi(
+                id = id,
+                content = supplement.text,
+                createdAt = System.currentTimeMillis(),
+            )
             val assistantIndex = updated.indexOfLast {
                 it is AgentMessageUi &&
                     it.isAssistantForRun(runId) &&

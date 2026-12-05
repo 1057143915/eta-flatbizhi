@@ -86,12 +86,14 @@ import androidx.compose.ui.util.fastCoerceIn
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.browser.BrowserSessionSnapshot
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
+import io.github.mangi.eta.agent.plugin.model.PendingPluginInstall
 import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
 import io.github.mangi.eta.agent.tasklist.TaskListSnapshot
 import io.github.mangi.eta.data.model.ChatBackgroundType
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.ConversationBranchBoundary
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
+import io.github.mangi.eta.ui.components.plugin.PluginInstallConfirmCard
 import io.github.mangi.eta.ui.state.AgentConversationRevisionReducer
 import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
 import io.github.mangi.eta.ui.components.chat.shell.FlatScrollToBottomButton
@@ -114,10 +116,12 @@ import io.github.mangi.eta.ui.model.MessageEditUiState
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import io.github.mangi.eta.ui.model.PendingImageUi
 import io.github.mangi.eta.ui.model.QueuedMessageUi
+import io.github.mangi.eta.ui.model.QuotedMessageUi
 import io.github.mangi.eta.ui.model.ThinkingMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolSummaryMessageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
+import io.github.mangi.eta.ui.state.PluginMessageActionEntry
 import io.github.mangi.eta.ui.model.branchMessageOutline
 import io.github.mangi.eta.ui.model.latestContextUsage
 import io.github.mangi.eta.ui.components.SpeechAutoReadAloud
@@ -176,6 +180,7 @@ internal fun AgentChatBody(
     inputSyncVersion: Int = 0,
     focusInputOnSync: Boolean = true,
     messageEdit: MessageEditUiState?,
+    quotedMessage: QuotedMessageUi? = null,
     onReasoningEffortChange: (ReasoningEffort) -> Unit,
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
@@ -194,6 +199,8 @@ internal fun AgentChatBody(
     onRemoveFileReference: (String) -> Unit,
     onEditMessage: (String) -> Unit,
     onCancelMessageEdit: () -> Unit,
+    onQuoteMessage: (String, String, String) -> Unit = { _, _, _ -> },
+    onClearQuotedMessage: () -> Unit = {},
     onDeleteMessage: (String) -> Unit,
     onRegenerateMessage: (String) -> Unit,
     onBranchMessage: (String) -> Unit,
@@ -208,6 +215,12 @@ internal fun AgentChatBody(
     onHistoryViewportChanged: (Boolean) -> Unit = {},
     isDrawerOpen: Boolean = false,
     topInset: Dp = 0.dp,
+    pendingPluginInstall: PendingPluginInstall? = null,
+    pendingPluginInstallBusy: Boolean = false,
+    onConfirmPluginInstall: (String) -> Unit = {},
+    onDismissPluginInstall: (String) -> Unit = {},
+    pluginMessageActions: List<PluginMessageActionEntry> = emptyList(),
+    onRunPluginMessageAction: (PluginMessageActionEntry, String, String, String) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val visibleMessages = remember(messages, messageEdit?.targetMessageId, messageEdit?.preserveFollowingMessages) {
@@ -291,6 +304,7 @@ internal fun AgentChatBody(
 
     SpeechPlaybackHost {
         SpeechAutoReadAloud(messages = messages, isStreaming = isStreaming)
+        var actionSheetTarget by remember { mutableStateOf<MessageActionSheetTarget?>(null) }
         CompositionLocalProvider(LocalRichMarkdownHost provides richMarkdownHost) {
             AgentChatScaffold(
                 visibleMessages = visibleMessages,
@@ -311,6 +325,7 @@ internal fun AgentChatBody(
                 inputSyncVersion = inputSyncVersion + localDraftVersion,
                 focusInputOnSync = if (localDraftText != null) true else focusInputOnSync,
                 messageEdit = messageEdit,
+                quotedMessage = quotedMessage,
                 showEmptySuggestions = !isKeyboardVisible,
                 keepBottomAnchored = keepBottomAnchored,
                 onBottomAnchorChanged = { keepBottomAnchored = it },
@@ -347,6 +362,9 @@ internal fun AgentChatBody(
                 onRemoveFileReference = onRemoveFileReference,
                 onEditMessage = onEditMessage,
                 onCancelMessageEdit = onCancelMessageEdit,
+                onQuoteMessage = onQuoteMessage,
+                onClearQuotedMessage = onClearQuotedMessage,
+                onOpenMessageActionSheet = { actionSheetTarget = it },
                 onDeleteMessage = onDeleteMessage,
                 onRegenerateMessage = onRegenerateMessage,
                 onBranchMessage = onBranchMessage,
@@ -361,9 +379,24 @@ internal fun AgentChatBody(
                 onLoadEarlierMessages = onLoadEarlierMessages,
                 onHistoryViewportChanged = onHistoryViewportChanged,
                 topInset = topInset,
+                pendingPluginInstall = pendingPluginInstall,
+                pendingPluginInstallBusy = pendingPluginInstallBusy,
+                onConfirmPluginInstall = onConfirmPluginInstall,
+                onDismissPluginInstall = onDismissPluginInstall,
                 modifier = modifier,
             )
         }
+        ChatMessageActionSheet(
+            target = actionSheetTarget,
+            pluginActions = pluginMessageActions,
+            onDismiss = { actionSheetTarget = null },
+            onQuoteMessage = onQuoteMessage,
+            onEditMessage = onEditMessage,
+            onRegenerateMessage = onRegenerateMessage,
+            onBranchMessage = onBranchMessage,
+            onDeleteMessage = onDeleteMessage,
+            onRunPluginAction = onRunPluginMessageAction,
+        )
     }
 }
 
@@ -388,6 +421,7 @@ private fun AgentChatScaffold(
     inputSyncVersion: Int,
     focusInputOnSync: Boolean,
     messageEdit: MessageEditUiState?,
+    quotedMessage: QuotedMessageUi?,
     showEmptySuggestions: Boolean,
     keepBottomAnchored: Boolean,
     onBottomAnchorChanged: (Boolean) -> Unit,
@@ -409,6 +443,9 @@ private fun AgentChatScaffold(
     onRemoveFileReference: (String) -> Unit,
     onEditMessage: (String) -> Unit,
     onCancelMessageEdit: () -> Unit,
+    onQuoteMessage: (String, String, String) -> Unit,
+    onClearQuotedMessage: () -> Unit,
+    onOpenMessageActionSheet: (MessageActionSheetTarget) -> Unit,
     onDeleteMessage: (String) -> Unit,
     onRegenerateMessage: (String) -> Unit,
     onBranchMessage: (String) -> Unit,
@@ -423,6 +460,12 @@ private fun AgentChatScaffold(
     onLoadEarlierMessages: () -> Unit,
     onHistoryViewportChanged: (Boolean) -> Unit,
     topInset: Dp,
+    pendingPluginInstall: PendingPluginInstall? = null,
+    pendingPluginInstallBusy: Boolean = false,
+    onConfirmPluginInstall: (String) -> Unit = {},
+    onDismissPluginInstall: (String) -> Unit = {},
+    pluginMessageActions: List<PluginMessageActionEntry> = emptyList(),
+    onRunPluginMessageAction: (PluginMessageActionEntry, String, String, String) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val flatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
@@ -457,6 +500,7 @@ private fun AgentChatScaffold(
                 inputSyncVersion = inputSyncVersion,
                 focusInputOnSync = focusInputOnSync,
                 messageEdit = messageEdit,
+                quotedMessage = quotedMessage,
                 glassBackdrop = chatBackdrop,
                 onSubmit = onSubmit,
                 onInterruptAndSubmit = onInterruptAndSubmit,
@@ -474,6 +518,11 @@ private fun AgentChatScaffold(
                 onAttachFilePath = onAttachFilePath,
                 onRemoveFileReference = onRemoveFileReference,
                 onCancelMessageEdit = onCancelMessageEdit,
+                onClearQuotedMessage = onClearQuotedMessage,
+                pendingPluginInstall = pendingPluginInstall,
+                pendingPluginInstallBusy = pendingPluginInstallBusy,
+                onConfirmPluginInstall = onConfirmPluginInstall,
+                onDismissPluginInstall = onDismissPluginInstall,
             )
         },
     ) { innerPadding ->
@@ -509,6 +558,8 @@ private fun AgentChatScaffold(
                     onBranchMessage = onBranchMessage,
                     onSelectReplyCandidate = onSelectReplyCandidate,
                     onEditGeneratedImage = onAttachImage,
+                    onQuoteSelectedText = onQuoteMessage,
+                    onOpenMessageActionSheet = onOpenMessageActionSheet,
                     messageActionsEnabled = !isStreaming && !isCompacting && messageEdit == null,
                     editTargetMessageId = messageEdit?.targetMessageId,
                     currentBrowserMessageId = currentBrowserMessageId,
@@ -544,6 +595,8 @@ internal fun AgentConversationMessages(
     onBranchMessage: (String) -> Unit = {},
     onSelectReplyCandidate: (String, Int) -> Unit = { _, _ -> },
     onEditGeneratedImage: ((String) -> Unit)? = null,
+    onQuoteSelectedText: (String, String, String) -> Unit = { _, _, _ -> },
+    onOpenMessageActionSheet: (MessageActionSheetTarget) -> Unit = {},
     messageActionsEnabled: Boolean = false,
     editTargetMessageId: String? = null,
     currentBrowserMessageId: String? = null,
@@ -897,6 +950,11 @@ internal fun AgentConversationMessages(
                             val message = entry.message
                             val mergeTopWithWorkProcess = message is AgentMessageUi &&
                                 timelineEntries.getOrNull(index - 1) is AgentTimelineEntry.WorkProcess
+                            val messageShowActions = !assistantOverlay && (
+                                message.id in finalResultMessageIds ||
+                                    (message is AgentMessageUi && message.characterEditable)
+                                )
+                            val messageShowBranch = !assistantOverlay && message.id in branchMessageIds
                             ChatMessageItem(
                                 message = message,
                                 assistantOverlay = assistantOverlay,
@@ -911,12 +969,9 @@ internal fun AgentConversationMessages(
                                     message.id == currentBrowserMessageId,
                                 showCopyAction = message !is AgentMessageUi ||
                                     message.characterEditable || message.id in finalResultMessageIds,
-                                showMessageActions = !assistantOverlay && (
-                                    message.id in finalResultMessageIds ||
-                                        (message is AgentMessageUi && message.characterEditable)
-                                    ),
+                                showMessageActions = messageShowActions,
                                 messageActionsEnabled = messageActionsEnabled,
-                                showBranchAction = !assistantOverlay && message.id in branchMessageIds,
+                                showBranchAction = messageShowBranch,
                                 onBranchMessage = onBranchMessage,
                                 isEditing = message.id == editTargetMessageId,
                                 onEditMessage = onEditMessage,
@@ -924,6 +979,25 @@ internal fun AgentConversationMessages(
                                 onRegenerateMessage = onRegenerateMessage,
                                 onSelectReplyCandidate = onSelectReplyCandidate,
                                 onEditGeneratedImage = if (!assistantOverlay) onEditGeneratedImage else null,
+                                onQuoteSelectedText = if (!assistantOverlay) onQuoteSelectedText else null,
+                                onOpenMessageMenu = if (!assistantOverlay) {
+                                    { targetMsg ->
+                                        onOpenMessageActionSheet(
+                                            MessageActionSheetTarget(
+                                                message = targetMsg,
+                                                canEdit = targetMsg is UserMessageUi ||
+                                                    (targetMsg is AgentMessageUi && targetMsg.characterEditable),
+                                                canRegenerate = targetMsg is AgentMessageUi && messageShowActions,
+                                                canBranch = targetMsg is AgentMessageUi && messageShowBranch,
+                                                canDelete = targetMsg is UserMessageUi ||
+                                                    (targetMsg is AgentMessageUi && messageShowActions),
+                                                actionsEnabled = messageActionsEnabled,
+                                            ),
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
                                 modifier = itemModifier,
                             )
                         }
@@ -1171,6 +1245,7 @@ private fun AgentChatBottomBar(
     inputSyncVersion: Int,
     focusInputOnSync: Boolean,
     messageEdit: MessageEditUiState?,
+    quotedMessage: QuotedMessageUi?,
     glassBackdrop: Backdrop?,
     onSubmit: (String) -> Unit,
     onInterruptAndSubmit: (String) -> Unit,
@@ -1188,6 +1263,11 @@ private fun AgentChatBottomBar(
     onAttachFilePath: (String) -> Unit,
     onRemoveFileReference: (String) -> Unit,
     onCancelMessageEdit: () -> Unit,
+    onClearQuotedMessage: () -> Unit,
+    pendingPluginInstall: PendingPluginInstall? = null,
+    pendingPluginInstallBusy: Boolean = false,
+    onConfirmPluginInstall: (String) -> Unit = {},
+    onDismissPluginInstall: (String) -> Unit = {},
 ) {
     val flatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
     val flatPalette = if (flatShell) rememberFlatChatPalette() else null
@@ -1233,6 +1313,23 @@ private fun AgentChatBottomBar(
                 .padding(top = if (flatShell) 8.dp else 14.dp, start = 14.dp, end = 14.dp, bottom = 10.dp),
         ) {
             AnimatedVisibility(
+                visible = pendingPluginInstall != null,
+                enter = fadeIn(tween(180)) + expandVertically(expandFrom = Alignment.Bottom),
+                exit = fadeOut(tween(120)) + shrinkVertically(shrinkTowards = Alignment.Bottom),
+            ) {
+                pendingPluginInstall?.let { pending ->
+                    PluginInstallConfirmCard(
+                        pending = pending,
+                        busy = pendingPluginInstallBusy,
+                        onConfirm = { onConfirmPluginInstall(pending.stagingId) },
+                        onDismiss = { onDismissPluginInstall(pending.stagingId) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                    )
+                }
+            }
+            AnimatedVisibility(
                 visible = activeTaskSnapshot != null,
                 enter = fadeIn(tween(180)) + expandVertically(
                     animationSpec = spring(
@@ -1268,6 +1365,8 @@ private fun AgentChatBottomBar(
                 queuedMessages = queuedMessages,
                 inputSyncVersion = inputSyncVersion,
                 focusInputOnSync = focusInputOnSync,
+                quotedMessage = quotedMessage,
+                onClearQuotedMessage = onClearQuotedMessage,
                 isEditingMessage = messageEdit != null,
                 editHasLaterTurns = messageEdit?.hasLaterTurns == true,
                 preserveFollowingMessages = messageEdit?.preserveFollowingMessages == true,

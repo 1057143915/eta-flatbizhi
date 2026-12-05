@@ -1549,4 +1549,17 @@
   <string name="scheduled_notification_gui_ready_title">Ready to run: %1$s</string>
   <string name="scheduled_action_run_now">Run now</string>
   <string name="scheduled_action_stop">Stop</string>
+  <string name="route_plugins">Plugins</string>
+  <string name="route_plugin_detail">Plugin details</string>
+  <string name="route_plugin_panel">Plugin panel</string>
+  <string name="appearance_show_message_timestamp">Show message time</string>
+  <string name="appearance_show_message_timestamp_summary">Display send or reply time on chat messages</string>
+  <string name="chat_action_quote_follow_up">Quote &amp; ask</string>
+  <string name="chat_action_more">More</string>
+  <string name="chat_action_share">Share</string>
+  <string name="chat_action_regenerate_summary">Generate a new reply for this turn</string>
+  <string name="chat_action_branch_summary">Continue in a new conversation from here</string>
+  <string name="chat_quote_role_user">Quoting your message</string>
+  <string name="chat_quote_role_assistant">Quoting reply</string>
+  <string name="chat_quote_clear">Clear quote</string>
 </resources>

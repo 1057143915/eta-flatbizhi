@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
@@ -88,6 +89,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
@@ -102,6 +104,7 @@ import io.github.mangi.eta.ui.model.AgentContextUsageUi
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import io.github.mangi.eta.ui.model.PendingImageUi
 import io.github.mangi.eta.ui.model.QueuedMessageUi
+import io.github.mangi.eta.ui.model.QuotedMessageUi
 import io.github.mangi.eta.ui.components.SpeechDictationButton
 import io.github.mangi.eta.ui.components.SpeechInputFeedback
 import io.github.mangi.eta.ui.components.rememberSpeechInput
@@ -160,6 +163,8 @@ internal fun AgentChatInputBar(
     queuedMessages: List<QueuedMessageUi> = emptyList(),
     inputSyncVersion: Int = 0,
     focusInputOnSync: Boolean = true,
+    quotedMessage: QuotedMessageUi? = null,
+    onClearQuotedMessage: () -> Unit = {},
     isEditingMessage: Boolean,
     editHasLaterTurns: Boolean,
     preserveFollowingMessages: Boolean,
@@ -236,7 +241,7 @@ internal fun AgentChatInputBar(
         if (isEditingMessage || wasEditingMessage || versionChanged) {
             textFieldState.setTextAndPlaceCursorAtEnd(input)
         }
-        if (isEditingMessage || (versionChanged && input.isNotEmpty() && focusInputOnSync)) {
+        if (isEditingMessage || (versionChanged && focusInputOnSync && (input.isNotEmpty() || quotedMessage != null))) {
             focusRequester.requestFocus()
             keyboard?.show()
         }
@@ -318,6 +323,26 @@ internal fun AgentChatInputBar(
         }
 
         AnimatedVisibility(
+            visible = quotedMessage != null && !isEditingMessage,
+            enter = fadeIn(tween(160)) + expandVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                expandFrom = Alignment.Bottom,
+            ),
+            exit = fadeOut(tween(100)) + shrinkVertically(tween(140)),
+        ) {
+            quotedMessage?.let { quote ->
+                QuotedMessageBar(
+                    quote = quote,
+                    onClear = onClearQuotedMessage,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+        }
+
+        AnimatedVisibility(
             visible = isEditingMessage,
             enter = fadeIn(tween(160)),
             exit = fadeOut(tween(100)) + shrinkVertically(tween(140)),
@@ -350,6 +375,7 @@ internal fun AgentChatInputBar(
                 if (textFieldState.text.isEmpty() &&
                     pendingImages.isEmpty() &&
                     pendingFileReferences.isEmpty() &&
+                    quotedMessage == null &&
                     !isEditingMessage
                 ) {
                     focusManager.clearFocus()
@@ -1304,3 +1330,70 @@ private fun PendingImageStrip(
 }
 
 private const val PendingImagesGroupKey = "pending_images_strip"
+
+@Composable
+private fun QuotedMessageBar(
+    quote: QuotedMessageUi,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = rememberFlatChatPalette()
+    val shape = RoundedCornerShape(16.dp)
+    val roleLabel = stringResource(
+        if (quote.role == "user") R.string.chat_quote_role_user else R.string.chat_quote_role_assistant,
+    )
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.surfaceElevated, shape)
+            .border(0.5.dp, palette.borderSubtle, shape)
+            .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(2.5.dp)
+                .height(28.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(MiuixTheme.colorScheme.primary),
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = roleLabel,
+                style = MiuixTheme.textStyles.footnote2.copy(
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = MiuixTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = quote.preview,
+                style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.5.sp),
+                color = palette.textSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onClear),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = stringResource(R.string.chat_quote_clear),
+                modifier = Modifier.size(15.dp),
+                tint = palette.textSecondary,
+            )
+        }
+    }
+}

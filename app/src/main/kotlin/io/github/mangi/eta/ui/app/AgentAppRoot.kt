@@ -88,6 +88,9 @@ import io.github.mangi.eta.ui.screens.mcp.McpServerDetailScreen
 import io.github.mangi.eta.ui.screens.mcp.McpServersScreen
 import io.github.mangi.eta.ui.screens.memory.AgentMemoryScreen
 import io.github.mangi.eta.ui.screens.permissions.PermissionHealthScreen
+import io.github.mangi.eta.ui.screens.plugins.AgentPluginsScreen
+import io.github.mangi.eta.ui.screens.plugins.PluginDetailScreen
+import io.github.mangi.eta.ui.screens.plugins.PluginPanelScreen
 import io.github.mangi.eta.ui.screens.settings.AssistantOverlaySettingsScreen
 import io.github.mangi.eta.ui.screens.settings.ConversationTitleSettingsScreen
 import io.github.mangi.eta.ui.screens.skills.AgentSkillsScreen
@@ -170,6 +173,7 @@ fun AgentAppRoot(
     val appViewModel = viewModel<AgentAppViewModel>()
     val agentState = appViewModel.state
     val skills = appViewModel.skills
+    val plugins = appViewModel.plugins
     val memory = appViewModel.memory
     val permissionHealth = appViewModel.permissionHealth
     val configuration = LocalConfiguration.current
@@ -450,6 +454,9 @@ fun AgentAppRoot(
                                             agentState.removePendingFileReference(action.id)
                                         is AgentHomeAction.EditMessage -> agentState.beginMessageEdit(action.id)
                                         AgentHomeAction.CancelMessageEdit -> agentState.cancelMessageEdit()
+                                        is AgentHomeAction.QuoteMessage ->
+                                            agentState.quoteMessage(action.messageId, action.role, action.content)
+                                        AgentHomeAction.ClearQuotedMessage -> agentState.clearQuotedMessage()
                                         is AgentHomeAction.DeleteMessage -> {
                                             agentState.messageRevisionImpact(action.id)?.let { impact ->
                                                 messageDeleteTarget = MessageMutationTarget(action.id, impact.laterTurnCount)
@@ -479,6 +486,32 @@ fun AgentAppRoot(
                                 conversationLoadFailed = agentState.conversationLoadFailed,
                                 historyLoadState = agentState.historyLoadState,
                                 isDrawerOpen = conversationPaneOpen,
+                                pendingPluginInstall = plugins.uiState.pendingInstalls.firstOrNull(),
+                                pendingPluginInstallBusy = plugins.uiState.isImporting,
+                                onConfirmPluginInstall = { stagingId ->
+                                    plugins.confirmPendingInstall(stagingId)
+                                },
+                                onDismissPluginInstall = { stagingId ->
+                                    plugins.dismissPendingInstall(stagingId)
+                                },
+                                pluginMessageActions = remember(plugins.uiState.plugins) {
+                                    plugins.activeMessageActions()
+                                },
+                                onRunPluginMessageAction = { entry, msgId, role, text ->
+                                    plugins.runMessageAction(
+                                        entry = entry,
+                                        messageId = msgId,
+                                        role = role,
+                                        content = text,
+                                        onPrefillDraft = { draft -> agentState.prefillDraft(draft) },
+                                        onOpenPanel = { pId, panelId ->
+                                            pushRoute(AppRoute.PluginPanel(pId, panelId))
+                                        },
+                                        onToast = { msg ->
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        },
+                                    )
+                                },
                             )
                         }
                     }
@@ -554,6 +587,59 @@ fun AgentAppRoot(
                                     is AgentSkillsAction.ReinstallBuiltin -> skills.reinstallBuiltin(action.skillId)
                                 }
                             },
+                        )
+                    }
+                    entry<AppRoute.Plugins>(swipeDismiss = activeSwipeDismiss) {
+                        LaunchedEffect(Unit) {
+                            plugins.refresh()
+                        }
+                        AgentPluginsScreen(
+                            state = plugins.uiState,
+                            onBack = ::popRoute,
+                            onImportArchive = plugins::importArchive,
+                            onConfirmPending = plugins::confirmPendingInstall,
+                            onDismissPending = plugins::dismissPendingInstall,
+                            onTogglePlugin = plugins::togglePlugin,
+                            onOpenDetail = { pluginId -> pushRoute(AppRoute.PluginDetail(pluginId)) },
+                            onAskAiBuildPlugin = {
+                                createConversation()
+                                agentState.prefillDraft("请使用 plugin-builder 技能帮我制作一个 Eta 插件：")
+                            },
+                            onDismissNotice = plugins::dismissNotice,
+                        )
+                    }
+                    entry<AppRoute.PluginDetail>(swipeDismiss = activeSwipeDismiss) { route ->
+                        val record = plugins.uiState.plugins.firstOrNull { it.manifest.id == route.pluginId }
+                        PluginDetailScreen(
+                            record = record,
+                            storageBytes = plugins.storageSizeBytes(route.pluginId),
+                            onBack = ::popRoute,
+                            onToggleEnabled = { enabled -> plugins.togglePlugin(route.pluginId, enabled) },
+                            onToggleSurface = { surface, enabled -> plugins.toggleSurface(route.pluginId, surface, enabled) },
+                            onOpenPanel = { panelId -> pushRoute(AppRoute.PluginPanel(route.pluginId, panelId)) },
+                            onAskAiFixPlugin = { broken ->
+                                val dir = plugins.pluginDir(broken.manifest.id).absolutePath
+                                createConversation()
+                                agentState.prefillDraft(
+                                    "请使用 plugin-builder 技能帮我检查并修复插件「${broken.manifest.name}」（目录：$dir），最近报错：${broken.lastError.orEmpty()}",
+                                )
+                            },
+                            onUninstall = {
+                                plugins.uninstallPlugin(route.pluginId)
+                                popRoute()
+                            },
+                        )
+                    }
+                    entry<AppRoute.PluginPanel>(swipeDismiss = activeSwipeDismiss) { route ->
+                        LaunchedEffect(route.pluginId, route.panelId) {
+                            plugins.openPanel(route.pluginId, route.panelId)
+                        }
+                        PluginPanelScreen(
+                            state = plugins.panelState,
+                            pluginDir = plugins.pluginDir(route.pluginId),
+                            onBack = ::popRoute,
+                            onRefresh = { plugins.openPanel(route.pluginId, route.panelId) },
+                            onAction = plugins::dispatchPanelAction,
                         )
                     }
                     entry<AppRoute.Characters>(swipeDismiss = activeSwipeDismiss) {

@@ -144,4 +144,5 @@ internal data class ConversationMessageEntity(
     @ColumnInfo(name = "image_count") val imageCount: Int = 0,
     @ColumnInfo(name = "tools_json") val toolsJson: String = "[]",
     @ColumnInfo(name = "sources_json", defaultValue = "'[]'") val sourcesJson: String = "[]",
+    @ColumnInfo(name = "created_at", defaultValue = "0") val createdAt: Long = 0L,
 )

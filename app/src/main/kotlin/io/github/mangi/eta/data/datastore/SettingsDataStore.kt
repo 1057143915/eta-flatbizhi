@@ -175,6 +175,8 @@ internal object SettingsDataStore {
         booleanPreferencesKey("appearance_swipe_dismiss_enabled")
     private val APPEARANCE_PREDICTIVE_BACK_ENABLED =
         booleanPreferencesKey("appearance_predictive_back_enabled")
+    private val APPEARANCE_SHOW_MESSAGE_TIMESTAMP =
+        booleanPreferencesKey("appearance_show_message_timestamp")
     private val APPEARANCE_CHAT_BACKGROUND_JSON =
         stringPreferencesKey("appearance_chat_background_json")
     private const val SELECTED_MODEL_BY_PROVIDER_PREFIX = "selected_model_id_by_provider."
@@ -365,6 +367,7 @@ internal object SettingsDataStore {
             progressiveBlurEnabled = this[APPEARANCE_PROGRESSIVE_BLUR_ENABLED] ?: true,
             swipeDismissEnabled = this[APPEARANCE_SWIPE_DISMISS_ENABLED] ?: true,
             predictiveBackEnabled = this[APPEARANCE_PREDICTIVE_BACK_ENABLED] ?: true,
+            showMessageTimestamp = this[APPEARANCE_SHOW_MESSAGE_TIMESTAMP] ?: false,
             chatBackground = this[APPEARANCE_CHAT_BACKGROUND_JSON]?.let { raw ->
                 runCatching { speechJson.decodeFromString<ChatBackgroundSettings>(raw) }.getOrNull()
             } ?: ChatBackgroundSettings(),
@@ -380,6 +383,7 @@ internal object SettingsDataStore {
         this[APPEARANCE_PROGRESSIVE_BLUR_ENABLED] = settings.progressiveBlurEnabled
         this[APPEARANCE_SWIPE_DISMISS_ENABLED] = settings.swipeDismissEnabled
         this[APPEARANCE_PREDICTIVE_BACK_ENABLED] = settings.predictiveBackEnabled
+        this[APPEARANCE_SHOW_MESSAGE_TIMESTAMP] = settings.showMessageTimestamp
         this[APPEARANCE_CHAT_BACKGROUND_JSON] = speechJson.encodeToString(settings.chatBackground)
     }
 }

@@ -60,7 +60,10 @@ import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
 import io.github.mangi.eta.ui.model.MessageEditUiState
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import io.github.mangi.eta.ui.model.PendingImageUi
+import io.github.mangi.eta.ui.components.chat.buildQuotedPreview
+import io.github.mangi.eta.ui.components.chat.prependQuotedMessage
 import io.github.mangi.eta.ui.model.QueuedMessageUi
+import io.github.mangi.eta.ui.model.QuotedMessageUi
 import io.github.mangi.eta.ui.model.SystemNoticeCode
 import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
@@ -928,12 +931,14 @@ internal class AgentAppState(
                                 UserMessageUi(
                                     id = "user-$runId",
                                     content = taskPrompt,
+                                    createdAt = now,
                                 ) +
                                 AgentMessageUi(
                                     id = "assistant-$runId",
                                     content = "",
                                     isStreaming = true,
                                     renderMarkdown = false,
+                                    createdAt = now,
                                 ),
                         ),
                     )
@@ -1014,12 +1019,14 @@ internal class AgentAppState(
                         id = "user-$runId",
                         content = payload.userText,
                         images = archivedRun.userImagePreviews,
+                        createdAt = archivedRun.createdAt,
                     ) +
                     AgentMessageUi(
                         id = "assistant-$runId",
                         content = "",
                         isStreaming = true,
                         renderMarkdown = false,
+                        createdAt = archivedRun.createdAt,
                     ),
             )
         )
@@ -1407,7 +1414,7 @@ internal class AgentAppState(
             roleplay = binding,
             history = transcript,
             journal = transcript,
-            messages = if (text.isBlank()) emptyList() else listOf(AgentMessageUi(greetingId, text, characterEditable = true)),
+            messages = if (text.isBlank()) emptyList() else listOf(AgentMessageUi(greetingId, text, characterEditable = true, createdAt = System.currentTimeMillis())),
             roleplayMessages = RoleplayMessageState(links = if (text.isBlank()) emptyMap() else mapOf(
                 greetingId to RoleplayMessageLink(greetingId),
             )),
@@ -1598,6 +1605,18 @@ internal class AgentAppState(
         }
     }
 
+    fun prefillDraft(text: String) {
+        if (!homeState.isConversationLoaded) return
+        updateCurrentConversation(
+            homeState.copy(
+                input = text,
+                inputSyncVersion = homeState.inputSyncVersion + 1,
+                focusInputOnSync = true,
+            ),
+            updateTimestamp = false,
+        )
+    }
+
     fun recallQueuedMessage(id: String, currentDraftText: String) {
         if (!homeState.isConversationLoaded) return
         val nextState = AgentMessageQueueReducer.recallToDraft(
@@ -1616,18 +1635,43 @@ internal class AgentAppState(
         }
     }
 
+    fun quoteMessage(messageId: String, role: String, content: String) {
+        if (!homeState.isConversationLoaded) return
+        val preview = buildQuotedPreview(content)
+        if (preview.isBlank()) return
+        val next = homeState.copy(
+            quotedMessage = QuotedMessageUi(
+                messageId = messageId,
+                role = role,
+                content = content,
+                preview = preview,
+            ),
+            messageEdit = null,
+            inputSyncVersion = homeState.inputSyncVersion + 1,
+            focusInputOnSync = true,
+        )
+        updateCurrentConversation(next, updateTimestamp = false)
+    }
+
+    fun clearQuotedMessage() {
+        if (homeState.quotedMessage == null) return
+        updateCurrentConversation(homeState.copy(quotedMessage = null), updateTimestamp = false)
+    }
+
     private fun submitOrQueueCurrentMessage(
         submittedText: String?,
         immediateInterrupt: Boolean,
     ) {
         if (!homeState.isConversationLoaded || homeState.isCompacting ||
             selectedConversationId in pendingConversationDeletes) return
-        val prompt = (submittedText ?: homeState.input).trim()
+        val rawPrompt = (submittedText ?: homeState.input).trim()
         val pendingImages = homeState.pendingImages
         val pendingFileReferences = homeState.pendingFileReferences
-        if (prompt.isBlank() && pendingImages.isEmpty() && pendingFileReferences.isEmpty()) {
+        val activeQuote = if (homeState.messageEdit == null) homeState.quotedMessage else null
+        if (rawPrompt.isBlank() && pendingImages.isEmpty() && pendingFileReferences.isEmpty()) {
             return
         }
+        val prompt = prependQuotedMessage(activeQuote, rawPrompt)
         if (!homeState.isStreaming) {
             homeState.messageEdit?.takeIf { it.preserveFollowingMessages }?.let { edit ->
                 val updated = RoleplayConversationReducer.edit(homeState, edit.targetMessageId, prompt) ?: return
@@ -1814,6 +1858,7 @@ internal class AgentAppState(
             content = runtimePrompt,
             images = pendingImages.map { it.dataUrl },
             isEdited = editBoundary != null,
+            createdAt = editBoundary?.userMessage?.createdAt?.takeIf { it > 0L } ?: System.currentTimeMillis(),
         )
         val history = editBoundary?.historyPrefix ?: state.history
         val messages = if (editBoundary == null) {
@@ -1891,6 +1936,7 @@ internal class AgentAppState(
                     pendingImages = emptyList(),
                     pendingFileReferences = emptyList(),
                     messageEdit = null,
+                    quotedMessage = null,
                 )
             },
             reasoningEffort = state.reasoningEffort,
@@ -2623,7 +2669,7 @@ internal class AgentAppState(
             if (messages.any { it.id == id }) {
                 messages
             } else {
-                messages + UserMessageUi(id = id, content = text)
+                messages + UserMessageUi(id = id, content = text, createdAt = System.currentTimeMillis())
             }
         }
         refreshConversationSummaries()

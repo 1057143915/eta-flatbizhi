@@ -27,6 +27,8 @@ import io.github.mangi.eta.agent.subagent.SubagentExecutor
 import io.github.mangi.eta.agent.mcp.McpRunSnapshot
 import io.github.mangi.eta.agent.mcp.McpToolExecutor
 import io.github.mangi.eta.agent.mcp.RoutingToolExecutor
+import io.github.mangi.eta.agent.plugin.tool.PluginRunSnapshot
+import io.github.mangi.eta.agent.plugin.tool.PluginToolExecutor
 import io.github.mangi.eta.agent.overlay.AgentOverlayVisibilityPolicy
 import io.github.mangi.eta.agent.skill.SkillCompatibilityChecker
 import io.github.mangi.eta.agent.skill.SkillContext
@@ -92,6 +94,7 @@ internal class AgentRuntimeRunExecutor(
         val runController = session.controller
         val archivedEvents = AgentRunArchiveStore.createEventBuffer(request.handoff)
         var entrySurfaceGuard: EntrySurfaceGuard? = null
+        var pluginExecutor: PluginToolExecutor? = null
         var toolExecutor: AutoCloseable? = null
         var toolsBinding: AgentRunController.ResourceBinding? = null
         var guiRun: GuiControlCoordinator.RunControl? = null
@@ -196,6 +199,19 @@ internal class AgentRuntimeRunExecutor(
                 }
             }
             val mcpTools = JSONArray().also(mcpSnapshot::appendModelTools)
+            val pluginSnapshot = if (request.operation == AgentRuntimeWire.OP_CHAT) {
+                runCatching { PluginRunSnapshot.load(appContext) }.getOrElse { throwable ->
+                    AndroidAgentLogger.warnThrottled("agent_plugin_snapshot_failed") {
+                        "Plugin tool snapshot unavailable: type=${throwable.safeLogType()}"
+                    }
+                    PluginRunSnapshot.EMPTY
+                }
+            } else {
+                PluginRunSnapshot.EMPTY
+            }
+            val pluginTools = JSONArray().also(pluginSnapshot::appendModelTools)
+            val activePluginExecutor = PluginToolExecutor(appContext, pluginSnapshot)
+            pluginExecutor = activePluginExecutor
             val browserKey = AgentConversationIdentity.fromHandoff(request.handoff, request.runId)
             browserBinding = BrowserSessionRegistry.acquireRun(browserKey, request.runId)
             guiRun = guiControl.openRun(request.runId, runController) { status ->
@@ -351,7 +367,10 @@ internal class AgentRuntimeRunExecutor(
                 runController = runController,
             )
             val runTools = buildRunTools(
-                mcpTools = mcpTools,
+                mcpTools = JSONArray().apply {
+                    for (i in 0 until mcpTools.length()) put(mcpTools.get(i))
+                    for (i in 0 until pluginTools.length()) put(pluginTools.get(i))
+                },
                 subagentAllowed = subagentAllowed(),
                 includeHistoryTool = historyTool != null,
                 includeCharacterMemoryTools = characterMemoryTools != null && memoryEnabled,
@@ -432,6 +451,8 @@ internal class AgentRuntimeRunExecutor(
                     } else {
                         characterMemoryTools.execute(call)
                     }
+                } else if (activePluginExecutor.contains(call.name)) {
+                    activePluginExecutor.execute(call)
                 } else routingExecutor.execute(call).also { result ->
                     if (call.name == "memory_write") {
                         runCatching { JSONObject(result.content) }.getOrNull()
@@ -542,6 +563,7 @@ internal class AgentRuntimeRunExecutor(
                 rewriteTargetMessageId = request.rewriteTargetMessageId,
             )
         } finally {
+            runCatching { pluginExecutor?.close() }
             runCatching { toolsBinding?.close() }
             runCatching { toolExecutor?.close() }
             runCatching { guiRun?.close() }

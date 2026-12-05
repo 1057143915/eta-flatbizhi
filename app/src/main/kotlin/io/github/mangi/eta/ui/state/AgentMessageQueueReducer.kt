@@ -28,6 +28,7 @@ internal object AgentMessageQueueReducer {
             pendingImages = emptyList(),
             pendingFileReferences = emptyList(),
             messageEdit = null,
+            quotedMessage = null,
             queuedMessages = nextQueue,
         )
     }
@@ -58,6 +59,7 @@ internal object AgentMessageQueueReducer {
             pendingImages = emptyList(),
             pendingFileReferences = emptyList(),
             messageEdit = null,
+            quotedMessage = null,
             queuedMessages = listOf(normalized) + rest,
         )
     }
