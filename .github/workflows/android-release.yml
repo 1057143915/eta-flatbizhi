@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+      - feat/chat-flat-rich-ui
+      - "feat/**"
     tags:
       - "v*"
   workflow_dispatch:
@@ -59,7 +61,7 @@ jobs:
       - name: 配置构建环境
         uses: ./.github/actions/setup-build
 
-      - name: 还原发布证书
+      - name: 还原发布证书（缺失时回退 debug 签名）
         env:
           ETA_RELEASE_KEYSTORE_BASE64: ${{ secrets.ETA_RELEASE_KEYSTORE_BASE64 }}
           ETA_RELEASE_STORE_PASSWORD: ${{ secrets.ETA_RELEASE_STORE_PASSWORD }}
@@ -70,8 +72,8 @@ jobs:
                 -z "$ETA_RELEASE_STORE_PASSWORD" ||
                 -z "$ETA_RELEASE_KEY_ALIAS" ||
                 -z "$ETA_RELEASE_KEY_PASSWORD" ]]; then
-            echo "::error::缺少 Release 签名 Secrets，请检查仓库的 Actions Secrets。"
-            exit 1
+            echo "::warning::未提供 Release 签名 Secrets，本次构建回退 debug 签名（可安装自用，不适合对外分发）。"
+            exit 0
           fi
           printf '%s' "$ETA_RELEASE_KEYSTORE_BASE64" \
             | base64 --decode \
@@ -90,7 +92,7 @@ jobs:
             metadata_arg=("-Peta.buildMetadata=${GITHUB_SHA::7}")
           fi
           ./gradlew --no-daemon --no-configuration-cache "${metadata_arg[@]}" \
-            :app:assembleDebug :app:assembleRelease
+            :app:assembleDebug :app:assembleRelease :app:assembleCoexist
 
       - name: 验证并整理 APK
         id: apk
@@ -143,6 +145,15 @@ jobs:
           path: ${{ steps.apk.outputs.release_path }}
           archive: false
           if-no-files-found: error
+          retention-days: 14
+
+      # 共存包（包名 .coexist，桌面名 Eta Flat）：可与主线包同时安装，替换自用最省事
+      - name: 上传 Coexist APK
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          path: app/build/outputs/apk/coexist/Eta-v*.apk
+          archive: false
+          if-no-files-found: ignore
           retention-days: 14
 
   # 构建 job 持有签名 Secrets，写 Release 的权限单独放在这里，且只在发版标签上运行

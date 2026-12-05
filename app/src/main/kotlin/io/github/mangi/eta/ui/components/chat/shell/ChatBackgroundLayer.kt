@@ -7,8 +7,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
@@ -21,8 +25,10 @@ import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.data.model.ChatBackgroundSettings
 import io.github.mangi.eta.data.model.ChatBackgroundType
 import io.github.mangi.eta.data.model.ChatMessageSurfaceStyle
+import io.github.mangi.eta.data.model.ChatWallpaperRotation
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -44,6 +50,48 @@ internal fun ChatBackgroundLayer(
     val baseColor = if (isDark) palette.pageBackground else Color(0xFFFFFFFF)
     val dimAlpha = settings.dimAlpha.coerceIn(0f, 0.7f)
     val veilColor = if (isDark) Color.Black else Color(0xFFF8F9FC)
+
+    // 进入页面时生成一次性 token：PER_ENTRY 模式靠它实现「每次进入换一张」。
+    // key 只包含与「该用哪张图」相关的字段，拖模糊/压暗滑块不会触发换图。
+    val entryToken = remember(
+        settings.randomEnabled,
+        settings.rotation,
+        settings.rotationMinutes,
+        settings.rerollNonce,
+        settings.imagePool,
+    ) {
+        System.nanoTime()
+    }
+    // DAILY / TIMED 的定时器：跨时间片时 bump 一次，驱动下面的 remember 重新随机。
+    var rotationTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(settings.randomEnabled, settings.rotation, settings.rotationMinutes) {
+        if (!settings.randomEnabled || settings.rotation == ChatWallpaperRotation.PER_ENTRY) {
+            return@LaunchedEffect
+        }
+        while (true) {
+            val wait = ChatWallpaperRandomizer.millisUntilNextRotation(settings)
+            if (wait <= 0L) return@LaunchedEffect
+            delay(wait)
+            rotationTick++
+        }
+    }
+    val wallpaperPath = remember(
+        settings.type,
+        settings.randomEnabled,
+        settings.rotation,
+        settings.rotationMinutes,
+        settings.rerollNonce,
+        settings.imagePool,
+        settings.customImagePath,
+        entryToken,
+        rotationTick,
+    ) {
+        if (settings.type == ChatBackgroundType.CUSTOM_IMAGE) {
+            ChatWallpaperRandomizer.resolve(settings, entryToken)
+        } else {
+            null
+        }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         when (settings.type) {
@@ -68,7 +116,9 @@ internal fun ChatBackgroundLayer(
             }
 
             ChatBackgroundType.CUSTOM_IMAGE -> {
-                val path = settings.customImagePath?.takeIf { it.isNotBlank() }
+                // 先在壁纸池里解析出这张要显示的图：随机关闭时是单选壁纸，
+                // 随机开启时按轮换时机在池中挑一张，同一时间片内稳定不闪。
+                val path = wallpaperPath
                 val cachedInitial = if (path != null) peekCachedWallpaper(path) else null
                 val bitmap by produceState<ImageBitmap?>(initialValue = cachedInitial, path) {
                     value = if (path == null) {
