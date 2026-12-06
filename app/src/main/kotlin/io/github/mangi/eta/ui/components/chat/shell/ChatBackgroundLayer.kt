@@ -16,12 +16,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
@@ -98,11 +100,31 @@ internal fun ChatBackgroundLayer(
         }
     }
 
-    // 双击聊天页空白处换一张：只在背景层监听，不拦截消息卡片与列表滚动。
+    // 双击聊天页空白处换一张：在 Initial pass 只观察、不消费事件，
+    // 避免覆盖层抢走消息操作栏、深度思考等上层控件的点击。
     val changeRequester = onRequestChange
     val doubleTapModifier = if (settings.changeOnDoubleTap && changeRequester != null) {
         Modifier.pointerInput(changeRequester) {
-            detectTapGestures(onDoubleTap = { changeRequester() })
+            awaitPointerEventScope {
+                var lastDownTime = 0L
+                var lastDownPosition = Offset.Zero
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull() ?: continue
+                    // 只看「按下」这一帧（pressed 由 false 变 true），不消费事件
+                    if (!change.pressed || change.previousPressed) continue
+                    val now = change.uptimeMillis
+                    val isSecondTap = now - lastDownTime <= DOUBLE_TAP_TIMEOUT_MS &&
+                        (change.position - lastDownPosition).getDistance() <= DOUBLE_TAP_SLOP_PX
+                    if (isSecondTap) {
+                        lastDownTime = 0L
+                        changeRequester()
+                    } else {
+                        lastDownTime = now
+                        lastDownPosition = change.position
+                    }
+                }
+            }
         }
     } else {
         Modifier
@@ -290,3 +312,7 @@ private fun decodeWallpaper(path: String): ImageBitmap? = runCatching {
         cachedWallpaperBitmap = decoded
     }
 }.getOrNull()
+
+/** 双击判定：两次按下间隔上限与位移容差。 */
+private const val DOUBLE_TAP_TIMEOUT_MS = 300L
+private const val DOUBLE_TAP_SLOP_PX = 80f
