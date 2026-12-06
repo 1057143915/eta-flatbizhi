@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -147,17 +148,28 @@ internal fun ChatBackgroundLayer(
                     // 文件缺失 / 解码失败 / 空字节：直接退默认纯底色，不显示错误状态。
                     Box(modifier = Modifier.fillMaxSize().background(baseColor))
                 } else {
-                    val blurDp = settings.blurDp.coerceIn(0f, 24f)
-                    val imageModifier = if (blurDp > 0f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        Modifier.fillMaxSize().blur(blurDp.dp)
-                    } else {
-                        Modifier.fillMaxSize()
-                    }
+                    // 双层渲染：
+                    // 底层 = 同一张图放大铺满 + 模糊，补上整图比例与屏幕不一致留下的空白；
+                    // 上层 = 整图完整显示（ContentScale.Fit），不再裁掉两侧或上下。
+                    val fillBlurDp = maxOf(settings.blurDp.coerceIn(0f, 24f), 18f)
                     Image(
                         bitmap = image,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        modifier = imageModifier,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .blur(fillBlurDp.dp)
+                            .graphicsLayer {
+                                // 轻微放大，避免模糊后边缘出现半透明缝
+                                scaleX = 1.08f
+                                scaleY = 1.08f
+                            },
+                    )
+                    Image(
+                        bitmap = image,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
 
