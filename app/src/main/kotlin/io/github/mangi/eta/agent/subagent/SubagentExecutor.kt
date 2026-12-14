@@ -10,6 +10,7 @@ import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.agent.skill.SkillContext
 import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
+import io.github.mangi.eta.agent.terminal.files.FileActivityPayload
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.core.AppStrings
 import org.json.JSONArray
@@ -140,7 +141,7 @@ internal class SubagentExecutor(
 
         val childToolExecutor = AgentModelClient.ToolExecutor { subCall ->
             childController.throwIfCancelled()
-            if (!profile.isToolAllowed(subCall.name)) {
+            if (!profile.isToolAllowed(subCall.name, subCall.argumentsJson)) {
                 AgentModelClient.ToolResult(
                     content = JSONObject()
                         .put("ok", false)
@@ -493,7 +494,9 @@ internal class SubagentExecutor(
                     finishRunningThinkingSteps()
                     val stepId = "tool-${event.round}-${event.toolCallId}"
                     val title = event.argsPreview.ifBlank { event.name }
-                    val detail = event.command?.trim().orEmpty().takeUtf16Safe(MAX_STEP_DETAIL_CHARS)
+                    val readableCommand = FileActivityPayload.decode(event.command)?.oneLineSummary()
+                        ?: event.command?.trim().orEmpty()
+                    val detail = readableCommand.takeUtf16Safe(MAX_STEP_DETAIL_CHARS)
                     if (steps.none { it.id == stepId }) {
                         totalToolSteps += 1
                         steps += SubagentStepSnapshot(
@@ -519,8 +522,11 @@ internal class SubagentExecutor(
                     }
                     if (existingIndex >= 0) {
                         val current = steps[existingIndex]
+                        val headDetail = FileActivityPayload.decode(event.command)?.oneLineSummary()
+                            ?.takeIf { it.isNotBlank() }
+                            ?: current.detail.takeIf { it.isNotBlank() }
                         val combinedDetail = listOfNotNull(
-                            current.detail.takeIf { it.isNotBlank() },
+                            headDetail,
                             event.resultSummary.trim().takeIf { it.isNotBlank() },
                         ).joinToString("\n").takeUtf16Safe(MAX_STEP_DETAIL_CHARS)
                         steps[existingIndex] = current.copy(

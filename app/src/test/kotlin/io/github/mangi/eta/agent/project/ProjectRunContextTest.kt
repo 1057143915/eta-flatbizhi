@@ -40,13 +40,14 @@ class ProjectRunContextTest {
         val androidDir = tempFolder.newFolder("android-projects")
         val nestedAndroid = File(androidDir, "mobile/eta").apply { mkdirs() }
         val isPosixHost = androidDir.absolutePath.startsWith("/")
+        val workspacePath = if (isPosixHost) workspaceRoot.absolutePath else "/data/local/tmp/eta-test/workspace"
         val mountSourcePath = if (isPosixHost) androidDir.absolutePath else "/mnt/eta-test/android-projects"
         val mountedNestedPath = if (isPosixHost) nestedAndroid.absolutePath else "$mountSourcePath/mobile/eta"
 
         val baseContext = TerminalExecutionContext(
             linuxEnvironment = TerminalEnvironment.ALPINE,
             linuxRootfsPath = null,
-            userWorkspacePath = workspaceRoot.absolutePath,
+            userWorkspacePath = workspacePath,
             sharedMounts = listOf(SharedFolderMount(name = "code", sourcePath = mountSourcePath)),
         )
 
@@ -59,8 +60,10 @@ class ProjectRunContextTest {
         val resolvedWorkspace = ProjectWorkingDirResolver.resolve(workspaceProject, baseContext)
         assertNotNull(resolvedWorkspace)
         assertEquals("/workspace/my-app", resolvedWorkspace!!.linuxCwd)
-        assertEquals("${workspaceRoot.absolutePath}/my-app", resolvedWorkspace.androidCwd)
-        assertEquals(subProjectDir.canonicalFile, resolvedWorkspace.readableHostDir)
+        assertEquals("$workspacePath/my-app", resolvedWorkspace.androidCwd)
+        if (isPosixHost) {
+            assertEquals(subProjectDir.canonicalFile, resolvedWorkspace.readableHostDir?.canonicalFile)
+        }
 
         val mountedAndroidProject = Project(
             id = "p-mount",
@@ -139,6 +142,53 @@ class ProjectRunContextTest {
     }
 
     @Test
+    fun linuxProjectsMapBackToAndroidAndKeepRootfsDirectoriesLinuxOnly() {
+        val rootfs = tempFolder.newFolder("terminal", "debian", "rootfs")
+        val sharedSource = tempFolder.newFolder("shared-code")
+        val userWorkspaceDir = tempFolder.newFolder("private-workspace")
+        val isPosixHost = sharedSource.absolutePath.startsWith("/")
+        val rootfsPath = if (isPosixHost) rootfs.absolutePath else "/data/eta-test/terminal/debian/rootfs"
+        val sharedSourcePath = if (isPosixHost) sharedSource.absolutePath else "/mnt/eta-test/shared-code"
+        val userWorkspacePath = if (isPosixHost) userWorkspaceDir.absolutePath else "/data/eta-test/private-workspace"
+        val context = TerminalExecutionContext(
+            linuxEnvironment = TerminalEnvironment.DEBIAN,
+            linuxRootfsPath = rootfsPath,
+            userWorkspacePath = userWorkspacePath,
+            sharedMounts = listOf(SharedFolderMount(name = "code", sourcePath = sharedSourcePath)),
+        )
+
+        val workspaceProject = Project(
+            id = "p-linux-ws",
+            name = "Workspace",
+            workingDirKind = ProjectWorkingDirKind.LINUX,
+            workingDirPath = "/workspace/app/",
+        )
+        val resolvedWorkspace = ProjectWorkingDirResolver.resolve(workspaceProject, context)!!
+        assertEquals("/workspace/app", resolvedWorkspace.linuxCwd)
+        assertEquals("/data/local/tmp/eta/app", resolvedWorkspace.androidCwd)
+        assertFalse(resolvedWorkspace.linuxPrivate)
+
+        val mountProject = workspaceProject.copy(workingDirPath = "/workspace/mounts/code/repo")
+        val resolvedMount = ProjectWorkingDirResolver.resolve(mountProject, context)!!
+        assertEquals("$sharedSourcePath/repo", resolvedMount.androidCwd)
+
+        val homeProject = workspaceProject.copy(workingDirPath = "/root/code/app")
+        val resolvedHome = ProjectWorkingDirResolver.resolve(homeProject, context)!!
+        assertEquals("/root/code/app", resolvedHome.linuxCwd)
+        assertEquals("$rootfsPath/root/code/app", resolvedHome.androidCwd)
+        assertTrue(resolvedHome.linuxPrivate)
+        // rootfs 内部目录不作为 Android 默认 cwd，但会在项目说明中给出对应路径。
+        val runContext = ProjectRunContext(homeProject, resolvedHome, guide = null)
+        assertEquals("/data/local/tmp/eta", runContext.applyTo(context).androidCwdFor("root"))
+        assertTrue(runContext.buildSystemGuidance().contains("Linux rootfs"))
+
+        assertNull(ProjectRepository.normalizeLinuxPath("relative/path"))
+        assertNull(ProjectRepository.normalizeLinuxPath("/"))
+        assertEquals("/root/app", ProjectRepository.normalizeLinuxPath("/root//./app/"))
+        assertEquals("/workspace/demo", ProjectRepository.linuxPathOf(workspaceProject.copy(workingDirKind = ProjectWorkingDirKind.WORKSPACE, workingDirPath = "demo")))
+    }
+
+    @Test
     fun instructionLoaderPrefersAgentsMdFallsBackToClaudeMdAndBlocksSymlinkEscape() {
         val dir = tempFolder.newFolder("repo")
         File(dir, "CLAUDE.md").writeText("Secondary guide")
@@ -178,11 +228,13 @@ class ProjectRunContextTest {
         val workspaceRoot = tempFolder.newFolder("ws-run")
         val repoDir = File(workspaceRoot, "demo").apply { mkdirs() }
         File(repoDir, "AGENTS.md").writeText("Use Kotlin idioms.")
+        val isPosixHost = workspaceRoot.absolutePath.startsWith("/")
+        val workspacePath = if (isPosixHost) workspaceRoot.absolutePath else "/data/local/tmp/eta-test/ws-run"
 
         val base = TerminalExecutionContext(
             linuxEnvironment = TerminalEnvironment.ALPINE,
             linuxRootfsPath = null,
-            userWorkspacePath = workspaceRoot.absolutePath,
+            userWorkspacePath = workspacePath,
         )
         val project = Project(
             id = "p-1",
@@ -192,12 +244,12 @@ class ProjectRunContextTest {
             workingDirPath = "demo",
         )
         val resolvedDir = ProjectWorkingDirResolver.resolve(project, base)
-        val guide = ProjectInstructionLoader.load(resolvedDir?.readableHostDir)
+        val guide = ProjectInstructionLoader.load(if (isPosixHost) resolvedDir?.readableHostDir else repoDir)
         val runContext = ProjectRunContext(project = project, workingDir = resolvedDir, guide = guide)
 
         val applied = runContext.applyTo(base)
         assertEquals("/workspace/demo", applied.effectiveLinuxCwd)
-        assertEquals("${workspaceRoot.absolutePath}/demo", applied.effectiveAndroidCwd)
+        assertEquals("$workspacePath/demo", applied.androidCwdFor("user"))
         assertTrue(applied.description(rootAvailable = false).contains("/workspace/demo"))
 
         val guidance = runContext.buildSystemGuidance()

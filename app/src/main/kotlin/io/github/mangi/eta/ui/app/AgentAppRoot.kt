@@ -75,6 +75,7 @@ import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
 import io.github.mangi.eta.ui.components.SafeUriHandlerHost
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.model.AgentHomeAction
+import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.AgentMemoryAction
 import io.github.mangi.eta.ui.model.AgentSkillsAction
 import io.github.mangi.eta.ui.model.AgentSystemEnhanceAction
@@ -152,6 +153,7 @@ import io.github.mangi.eta.ui.state.ArchivedConversationRequest
 import io.github.mangi.eta.ui.state.CharacterLibraryViewModel
 import io.github.mangi.eta.ui.state.CommunityCatalogViewModel
 import io.github.mangi.eta.ui.state.ConversationMarkdownExporter
+import io.github.mangi.eta.ui.state.TerminalProjectTarget
 import io.github.mangi.eta.ui.state.buildToolsState
 
 /**
@@ -178,16 +180,11 @@ fun AgentAppRoot(
     val resources = LocalResources.current
     val uiScope = rememberCoroutineScope()
     val backStack = rememberNavBackStack<AppRoute>(AppRoute.Home)
+
     LaunchedEffect(openSpeechSettings) {
         if (openSpeechSettings) {
             if (backStack.lastOrNull() != AppRoute.SpeechSettings) backStack.add(AppRoute.SpeechSettings)
             onSpeechSettingsOpened()
-        }
-    }
-    LaunchedEffect(openTerminal) {
-        if (openTerminal) {
-            if (backStack.lastOrNull() != AppRoute.Terminal) backStack.add(AppRoute.Terminal)
-            onTerminalOpened()
         }
     }
     val navigator = remember(backStack) { AgentNavigator(backStack) }
@@ -349,6 +346,22 @@ fun AgentAppRoot(
         }
     }
 
+    fun openTerminal(project: Project?) {
+        val target = project?.let { TerminalProjectTarget.of(context, it) }
+        appViewModel.terminalStore.focusProject(target)
+        appViewModel.consoleStore.focusProject(target)
+        pushRoute(AppRoute.Terminal)
+    }
+
+    LaunchedEffect(openTerminal) {
+        if (openTerminal) {
+            appViewModel.terminalStore.focusProject(null)
+            appViewModel.consoleStore.focusProject(null)
+            if (backStack.lastOrNull() != AppRoute.Terminal) backStack.add(AppRoute.Terminal)
+            onTerminalOpened()
+        }
+    }
+
     fun selectConversation(conversationId: String) {
         focusManager.clearFocus()
         agentState.selectConversation(conversationId)
@@ -401,7 +414,7 @@ fun AgentAppRoot(
             onDismissConversationPane = { conversationPaneOpen = false },
             onSearchConversations = { query -> agentState.updateSearchQuery(query) },
             onNewConversation = { createConversation() },
-            onOpenTerminal = { pushRoute(AppRoute.Terminal) },
+            onOpenTerminal = { openTerminal(currentProject) },
             onOpenBrowser = { openConversationBrowser() },
             onSelectConversation = { conversationId -> selectConversation(conversationId) },
             onConversationTogglePin = { conversation ->
@@ -591,7 +604,9 @@ fun AgentAppRoot(
                                         }
                                         is AgentHomeAction.RegenerateMessage -> {
                                             val impact = agentState.messageRevisionImpact(action.id)
-                                            if (agentState.homeState.roleplay != null || impact?.laterTurnCount == 0) {
+                                            val isRoleplayRewrite = agentState.homeState.roleplay != null &&
+                                                agentState.homeState.messages.any { it.id == action.id && it is AgentMessageUi }
+                                            if (isRoleplayRewrite || impact?.laterTurnCount == 0) {
                                                 agentState.regenerateMessage(action.id)
                                             } else if (impact != null) {
                                                 messageRegenerateTarget = MessageMutationTarget(action.id, impact.laterTurnCount)
@@ -653,7 +668,7 @@ fun AgentAppRoot(
                                                 )
                                             },
                                             onOpenWorkspaceFiles = { pushRoute(AppRoute.Workspace) },
-                                            onOpenTerminal = { pushRoute(AppRoute.Terminal) },
+                                            onOpenTerminal = { openTerminal(project) },
                                             modifier = emptyModifier,
                                         )
                                     }
@@ -1448,7 +1463,7 @@ fun AgentAppRoot(
                     name = draft.name,
                     workingDirKind = draft.workingDirKind,
                     workingDirPath = draft.workingDirPath,
-                    createWorkspaceDirIfMissing = draft.createWorkspaceDirIfMissing,
+                    createDirIfMissing = draft.createDirIfMissing,
                     openAfterCreate = request.openAfterCreate,
                     moveConversationIds = request.moveConversationIdsAfterCreate,
                     onCreated = { created ->
@@ -1473,7 +1488,7 @@ fun AgentAppRoot(
                         workingDirKind = draft.workingDirKind,
                         workingDirPath = draft.workingDirPath,
                     ),
-                    createWorkspaceDirIfMissing = draft.createWorkspaceDirIfMissing,
+                    createDirIfMissing = draft.createDirIfMissing,
                 )
                 request.onCompleted()
             }

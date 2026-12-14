@@ -510,6 +510,53 @@ class SubagentTest {
         }
     }
 
+    @Test
+    fun consolidatedToolsAreNarrowedForExploreAndMappedForLegacyAllowlists() {
+        val fullCatalog = AgentToolCatalog.build(
+            terminalTools = true,
+            browserTools = true,
+            deviceDirectTools = true,
+            deviceSensitiveReadTools = true,
+            deviceSensitiveActionTools = true,
+            memoryTools = true,
+            capabilities = AgentToolCapabilities(rootAvailable = true, lsposedAvailable = true),
+        )
+
+        val exploreFiltered = SubagentProfile.EXPLORE.filterTools(fullCatalog)
+        val exploreNames = exploreFiltered.toolNames()
+        assertFalse("device_control" in exploreNames)
+        assertTrue("calendar" in exploreNames)
+        assertTrue("alarm" in exploreNames)
+        assertTrue("note" in exploreNames)
+        assertTrue(SubagentProfile.EXPLORE.isToolAllowed("calendar", """{"action":"search","query":"周会"}"""))
+        assertFalse(SubagentProfile.EXPLORE.isToolAllowed("calendar", """{"action":"create","title":"周会"}"""))
+        assertFalse(SubagentProfile.EXPLORE.isToolAllowed("device_control", """{"action":"volume","stream":"media","percent":50}"""))
+
+        val legacyScoped = SubagentProfile.resolve(
+            name = "legacy-scoped",
+            catalog = emptyList(),
+            customRole = "仅允许查日程和账单",
+            customTools = listOf("search_calendar_events", "summarize_bills"),
+        )
+        val legacyFiltered = legacyScoped.filterTools(fullCatalog)
+        assertTrue("calendar" in legacyFiltered.toolNames())
+        assertTrue("summarize_bills" in legacyFiltered.toolNames())
+        assertFalse("note" in legacyFiltered.toolNames())
+        assertTrue(legacyScoped.isToolAllowed("calendar", """{"action":"search","query":"差旅"}"""))
+        assertFalse(legacyScoped.isToolAllowed("calendar", """{"action":"create","title":"差旅"}"""))
+
+        val personalOnly = SubagentProfile.resolve(
+            name = "personal-only",
+            catalog = emptyList(),
+            customRole = "仅允许个人数据只读",
+            customTools = listOf("personal_data"),
+        )
+        assertTrue(personalOnly.isToolAllowed("personal_search", """{"source":"bills"}"""))
+        assertTrue(personalOnly.isToolAllowed("calendar", """{"action":"read","event_id":"1"}"""))
+        assertFalse(personalOnly.isToolAllowed("calendar", """{"action":"delete","event_id":"1"}"""))
+        assertFalse(personalOnly.isToolAllowed("device_control", """{"action":"volume","stream":"media","percent":20}"""))
+    }
+
     private fun hasUnpairedSurrogate(text: String): Boolean {
         var index = 0
         while (index < text.length) {

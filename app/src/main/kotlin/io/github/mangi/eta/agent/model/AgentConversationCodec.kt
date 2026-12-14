@@ -212,7 +212,7 @@ internal object AgentConversationCodec {
         val redactedIds = sensitiveToolCallIds.toMutableSet()
         for (index in startIndex until messages.length()) {
             val message = messages.optJSONObject(index) ?: continue
-            parseToolCalls(message).filter { AgentSensitiveToolPolicy.isSensitive(it.name) }
+            parseToolCalls(message).filter { AgentSensitiveToolPolicy.isSensitive(it.name, it.argumentsJson) }
                 .forEach { redactedIds += it.id }
         }
         return buildList {

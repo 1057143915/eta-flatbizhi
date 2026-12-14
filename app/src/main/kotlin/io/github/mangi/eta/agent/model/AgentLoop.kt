@@ -598,7 +598,7 @@ internal class AgentLoop(
                         }
                         val elapsedMs = (monotonicNowMs() - toolStartMs).coerceAtLeast(0L)
                         synchronized(toolBatchLock) {
-                            if (result.sensitive || AgentSensitiveToolPolicy.isSensitive(toolCall.name)) {
+                            if (result.sensitive || AgentSensitiveToolPolicy.isSensitive(toolCall.name, toolCall.argumentsJson)) {
                                 sensitiveToolCallIds += toolCall.id
                             }
                             if (!runController.isCancelled) {
@@ -653,7 +653,7 @@ internal class AgentLoop(
             )
         }
         turnMetrics.recordToolMs((monotonicNowMs() - toolStartMs).coerceAtLeast(0L))
-        if (result.sensitive || AgentSensitiveToolPolicy.isSensitive(roundCall.name)) {
+        if (result.sensitive || AgentSensitiveToolPolicy.isSensitive(roundCall.name, roundCall.argumentsJson)) {
             sensitiveToolCallIds += roundCall.id
         }
 
@@ -682,7 +682,7 @@ internal class AgentLoop(
                 .put("code", code)
                 .put("message", message)
                 .toString(),
-            sensitive = AgentSensitiveToolPolicy.isSensitive(toolCall.name),
+            sensitive = AgentSensitiveToolPolicy.isSensitive(toolCall.name, toolCall.argumentsJson),
         )
         if (result.sensitive) sensitiveToolCallIds += toolCall.id
         emitToolFinished(round, toolCall, result)
@@ -699,7 +699,7 @@ internal class AgentLoop(
                 round = round,
                 toolCallId = toolCall.id,
                 name = toolCall.name,
-                resultSummary = traceFormatter.summarizeResult(toolCall.name, result),
+                resultSummary = traceFormatter.summarizeResult(toolCall, result),
                 imageCount = result.images.size,
                 imageBytes = result.images.sumOf { it.bytes },
                 success = traceFormatter.isSuccessResult(result),

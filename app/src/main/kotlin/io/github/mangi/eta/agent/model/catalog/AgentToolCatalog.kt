@@ -3,6 +3,7 @@ package io.github.mangi.eta.agent.model.catalog
 import io.github.mangi.eta.agent.plugin.tool.AgentPluginToolCatalog
 import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
 import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
+import io.github.mangi.eta.agent.tool.AgentConsolidatedTools
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.config.Prefs
 import org.json.JSONArray
@@ -59,7 +60,12 @@ internal object AgentToolCatalog {
                     for (index in 0 until projected.length()) {
                         val tool = projected.getJSONObject(index)
                         val name = tool.getJSONObject("function").getString("name")
-                        if (Prefs.isToolEnabledInSet(name, disabledTools)) {
+                        if (!Prefs.isToolEnabledInSet(name, disabledTools)) continue
+                        if (AgentConsolidatedTools.find(name) != null) {
+                            AgentConsolidatedTools.filterTool(tool) { member ->
+                                Prefs.isToolEnabledInSet(member.legacyName, disabledTools)
+                            }?.let(filtered::put)
+                        } else {
                             filtered.put(tool)
                         }
                     }

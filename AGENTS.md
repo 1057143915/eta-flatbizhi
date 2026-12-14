@@ -6,7 +6,7 @@
 
 ## 1. 项目定位与 Git 工作流
 
-- **项目说明**：基于 `Mangi-11/Eta`（`v4.0.0`）持续演进（当前 `v4.4.0`）的极简扁平 UI、聊天背景自定义、原生富格式渲染、交互式方案询问、Token 监控、自助诊断医生与可拖动悬浮胶囊客户端（桌面显示名 `Eta Flat`）。仓库仅托管源码与 `update.json` / `CHANGELOG.md` / `docs/known-issues.md`，不提交或上传编译产物 APK，发布包统一走双网盘。
+- **项目说明**：基于 `Mangi-11/Eta`（`v4.0.0`）持续演进（当前 `v4.5.0`）的极简扁平 UI、聊天背景自定义、原生富格式渲染、交互式方案询问、Token 监控、自助诊断医生与可拖动悬浮胶囊客户端（桌面显示名 `Eta Flat`）。仓库仅托管源码与 `update.json` / `CHANGELOG.md` / `docs/known-issues.md`，不提交或上传编译产物 APK，发布包统一走双网盘。
 - **活跃主开发分支**：`feat/chat-flat-rich-ui`（远端默认分支）。
 - **远端仓库布局**：
   - `origin`：`https://github.com/ZhengNan-dev/eta-flat.git`（Eta Flat 公开衍生仓库，所有新增功能提交与推送均指向此处）

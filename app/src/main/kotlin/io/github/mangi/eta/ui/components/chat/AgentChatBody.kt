@@ -2,8 +2,10 @@ package io.github.mangi.eta.ui.components.chat
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -69,6 +71,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -126,6 +129,8 @@ import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import io.github.mangi.eta.ui.model.PendingImageUi
 import io.github.mangi.eta.ui.model.QueuedMessageUi
 import io.github.mangi.eta.ui.model.QuotedMessageUi
+import io.github.mangi.eta.ui.model.SystemNoticeCode
+import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
 import io.github.mangi.eta.ui.model.ThinkingMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolSummaryMessageUi
@@ -137,6 +142,8 @@ import io.github.mangi.eta.ui.components.SpeechAutoReadAloud
 import io.github.mangi.eta.ui.components.SpeechPlaybackHost
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
+import top.yukonga.miuix.kmp.material.GlassDefaults
+import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -1141,28 +1148,22 @@ internal fun AgentConversationMessages(
                 }
             }
 
-            AnimatedVisibility(
-                visible = !keepBottomAnchored && !isAtBottom && scrollButtonReady,
-                modifier = if (flatShell) {
-                    Modifier
+            if (flatShell && !useLiquidGlass) {
+                AnimatedVisibility(
+                    visible = !keepBottomAnchored && !isAtBottom && scrollButtonReady,
+                    modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = 16.dp, bottom = bottomInset + 10.dp)
-                } else {
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = bottomInset + 8.dp)
-                },
-                enter = fadeIn(tween(160)) + scaleIn(tween(180), initialScale = 0.82f),
-                exit = fadeOut(tween(60)) + scaleOut(tween(60), targetScale = 0.86f),
-            ) {
-                val scrollToBottom: () -> Unit = {
-                    suppressAutoReanchor = false
-                    onBottomAnchorChanged(true)
-                    coroutineScope.launch {
-                        scrollState.animateScrollToItem(bottomItemIndex)
+                        .padding(end = 16.dp, bottom = bottomInset + 10.dp),
+                    enter = fadeIn(tween(160)) + scaleIn(tween(180), initialScale = 0.82f),
+                    exit = fadeOut(tween(60)) + scaleOut(tween(60), targetScale = 0.86f),
+                ) {
+                    val scrollToBottom: () -> Unit = {
+                        suppressAutoReanchor = false
+                        onBottomAnchorChanged(true)
+                        coroutineScope.launch {
+                            scrollState.animateScrollToItem(bottomItemIndex)
+                        }
                     }
-                }
-                if (flatShell && !useLiquidGlass) {
                     val palette = rememberFlatChatPalette()
                     FlatScrollToBottomButton(
                         onClick = scrollToBottom,
@@ -1176,11 +1177,62 @@ internal fun AgentConversationMessages(
                             tint = palette.textPrimary,
                         )
                     }
-                } else {
+                }
+            } else {
+                val showScrollToBottom = !keepBottomAnchored && !isAtBottom && scrollButtonReady
+                val scrollButtonTransition = updateTransition(
+                    targetState = showScrollToBottom,
+                    label = "scrollToBottomButton",
+                )
+                val scrollButtonAlpha = scrollButtonTransition.animateFloat(
+                    transitionSpec = { if (targetState) tween(160) else tween(100) },
+                    label = "scrollToBottomAlpha",
+                ) { visible -> if (visible) 1f else 0f }
+                val scrollButtonScale = scrollButtonTransition.animateFloat(
+                    transitionSpec = { if (targetState) tween(180) else tween(120) },
+                    label = "scrollToBottomScale",
+                ) { visible -> if (visible) 1f else 0.84f }
+
+                if (scrollButtonTransition.currentState || scrollButtonTransition.targetState) {
+                    val shadow = GlassShadows.Regular
+                    val shadowOutsets = remember(shadow) {
+                        val reach = (shadow.radius / GlassDefaults.SourceDensity).dp
+                        val offsetX = (shadow.offsetX / GlassDefaults.SourceDensity).dp
+                        val offsetY = (shadow.offsetY / GlassDefaults.SourceDensity).dp
+                        LayerOutsets(
+                            left = (reach - offsetX).coerceAtLeast(0.dp),
+                            top = (reach - offsetY).coerceAtLeast(0.dp),
+                            right = (reach + offsetX).coerceAtLeast(0.dp),
+                            bottom = (reach + offsetY).coerceAtLeast(0.dp),
+                        )
+                    }
+                    val scrollToBottom: () -> Unit = {
+                        suppressAutoReanchor = false
+                        onBottomAnchorChanged(true)
+                        coroutineScope.launch {
+                            scrollState.animateScrollToItem(bottomItemIndex)
+                        }
+                    }
+                    // 淡入淡出期间离屏层需通过 outsets 扩出阴影边界，避免 GlassShadows.Regular 被裁出方形四边。
                     GlassIconButton(
                         onClick = scrollToBottom,
                         backdrop = messagesBackdrop,
+                        shadow = shadow,
                         size = 40.dp,
+                        modifier = if (flatShell) {
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 16.dp, bottom = bottomInset + 10.dp)
+                        } else {
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = bottomInset + 8.dp)
+                        }.graphicsLayer {
+                            alpha = scrollButtonAlpha.value
+                            scaleX = scrollButtonScale.value
+                            scaleY = scrollButtonScale.value
+                            outsets = shadowOutsets
+                        },
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.ArrowDownward,
@@ -1307,31 +1359,37 @@ private fun AgentChatMessageUi.isWorkProcessMessage(): Boolean =
             toolName != AgentUserQuestionToolCatalog.TOOL_NAME)
 
 /**
- * 一轮对话（两条用户消息之间）里最后一条 Agent 正文视为最终结果，其余为中间步骤。
- * 流式传输期间当前轮次尚未结束，最后一轮不标记，等传输结束后复制按钮才出现；
- * 之前已结束轮次的最终结果不受影响。
+ * 一轮对话（两条用户消息之间）里最后一条终态结果（Agent 正文或停止/报错等系统结果提示）
+ * 视为最终结果，其余为中间步骤。流式传输期间当前轮次尚未结束，最后一轮不标记，
+ * 等传输结束后操作栏才出现；之前已结束轮次的最终结果不受影响。
  */
 internal fun resolveFinalResultMessageIds(
     messages: List<AgentChatMessageUi>,
     isStreaming: Boolean = false,
 ): Set<String> {
     val ids = LinkedHashSet<String>()
-    var lastAgentMessageId: String? = null
+    var lastResultMessageId: String? = null
     messages.forEach { message ->
         when (message) {
             is UserMessageUi -> {
-                lastAgentMessageId?.let(ids::add)
-                lastAgentMessageId = null
+                lastResultMessageId?.let(ids::add)
+                lastResultMessageId = null
             }
-            is AgentMessageUi -> lastAgentMessageId = message.id
+            is AgentMessageUi -> lastResultMessageId = message.id
+            is SystemNoticeMessageUi -> if (message.isTurnTerminalNotice()) {
+                lastResultMessageId = message.id
+            }
             else -> Unit
         }
     }
     if (!isStreaming) {
-        lastAgentMessageId?.let(ids::add)
+        lastResultMessageId?.let(ids::add)
     }
     return ids
 }
+
+private fun SystemNoticeMessageUi.isTurnTerminalNotice(): Boolean =
+    code != SystemNoticeCode.ContextCompaction && !id.startsWith("rewrite-result-")
 
 @Composable
 private fun AgentChatBottomBar(
