@@ -13,6 +13,7 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.EtaMonospace
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -25,17 +26,22 @@ internal val EditorialLineHeightStyle = LineHeightStyle(
 )
 
 /**
- * 聊天文字的轻微投影：壁纸作为背景时，正文/标题/代码在复杂图像上仍能读清。
+ * 聊天文字投影：壁纸作为背景时提升正文/标题/代码的可读性。
  *
- * 深色主题下文字本身是浅色，黑色投影有效；浅色主题下文字是深色，这层投影几乎不可见，
- * 不会干扰正常阅读。统一放在样式层，消息正文、富文本、代码块都自动继承。
+ * 强度与开关由设置页（外观与主题）控制：
+ * - 关闭或强度为 0 时返回透明阴影，等价于无阴影；
+ * - 上游 4.6.0 的 Compose 版本里 Shadow.blurRadius 是 Float，且没有 alpha 参数，
+ *   所以透明度做进 color 里。
  */
-internal val ChatTextShadow = Shadow(
-    // 上游 4.6.0 用的 Compose 版本里 Shadow.blurRadius 是 Float，且没有 alpha 参数
-    color = Color.Black.copy(alpha = 0.32f),
-    offset = Offset(0f, 1f),
-    blurRadius = 3f,
-)
+internal fun chatTextShadow(enabled: Boolean, radius: Float): Shadow {
+    val r = radius.coerceIn(0f, 8f)
+    if (!enabled || r <= 0f) return Shadow(color = Color.Transparent)
+    return Shadow(
+        color = Color.Black.copy(alpha = 0.32f),
+        offset = Offset(0f, 1f),
+        blurRadius = r,
+    )
+}
 
 /**
  * 一次渲染所需的全部样式。按主题与语气整体记忆，块级组件只读取不再推导，
@@ -93,7 +99,9 @@ internal class MarkdownStyle(
 internal fun rememberMarkdownStyle(tone: MarkdownTone): MarkdownStyle {
     val colors = MiuixTheme.colorScheme
     val textStyles = MiuixTheme.textStyles
-    return remember(tone, colors, textStyles) {
+    val shadowSettings = LocalAppearanceSettings.current
+    return remember(tone, colors, textStyles, shadowSettings.chatTextShadowEnabled, shadowSettings.chatTextShadowRadius) {
+        val chatShadow = chatTextShadow(shadowSettings.chatTextShadowEnabled, shadowSettings.chatTextShadowRadius)
         val answer = tone == MarkdownTone.Answer
         val isDark = colors.surface.luminance() < 0.5f
         // 统一将 onSurface 归一为纯墨色基色后再按层级分配浓度，确保细线、引用与正文视觉重量稳定。
@@ -129,7 +137,7 @@ internal fun rememberMarkdownStyle(tone: MarkdownTone): MarkdownStyle {
             letterSpacing = if (answer) 0.1.sp else 0.sp,
             color = textColor,
             lineHeightStyle = EditorialLineHeightStyle,
-            shadow = ChatTextShadow,
+            shadow = chatShadow,
         )
         // 中文无衬线体下 SemiBold 与常规字重接近；标题与重点统一使用 Bold + 实墨色拉开层级。
         val headings = if (answer) {
@@ -192,7 +200,7 @@ internal fun rememberMarkdownStyle(tone: MarkdownTone): MarkdownStyle {
                 lineHeight = if (answer) 20.sp else 18.sp,
                 color = inlineCodeColor,
                 lineHeightStyle = EditorialLineHeightStyle,
-                shadow = ChatTextShadow,
+                shadow = chatShadow,
             ),
             table = body.copy(
                 fontSize = if (answer) 14.sp else 13.sp,

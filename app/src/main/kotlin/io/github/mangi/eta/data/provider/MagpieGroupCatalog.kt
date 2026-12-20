@@ -24,6 +24,8 @@ internal data class MagpieModel(
     val inputModalities: List<String>,
     val reasoning: Boolean?,
     val toolCall: Boolean?,
+    /** 网关 supported_reasoning_levels 里的 effort 值（none/low/medium/high/xhigh/max）。 */
+    val reasoningEfforts: List<String>,
 )
 
 /**
@@ -88,6 +90,7 @@ internal object MagpieGroupCatalog {
                 inputModalities = obj.stringList("modalities", "input"),
                 reasoning = obj.bool("reasoning"),
                 toolCall = obj.bool("tool_call"),
+                reasoningEfforts = obj.reasoningEfforts(),
             )
         }
     }
@@ -120,5 +123,20 @@ internal object MagpieGroupCatalog {
         val array = nested[child] as? JsonArray ?: return emptyList()
         return runCatching { array.mapNotNull { it.jsonPrimitive.contentOrNull } }
             .getOrDefault(emptyList())
+    }
+
+    /** 解析 supported_reasoning_levels[].effort；兼容直接是字符串数组的形态。 */
+    private fun JsonObject.reasoningEfforts(): List<String> {
+        val array = (this["supported_reasoning_levels"] as? JsonArray)
+            ?: (this["reasoning_levels"] as? JsonArray)
+            ?: return emptyList()
+        return runCatching {
+            array.mapNotNull { element ->
+                when (element) {
+                    is JsonObject -> element.string("effort")
+                    else -> element.jsonPrimitive.contentOrNull
+                }
+            }
+        }.getOrDefault(emptyList())
     }
 }

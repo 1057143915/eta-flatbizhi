@@ -364,6 +364,28 @@ internal fun AppearanceSettingsScreen(
                         }
                     },
                 )
+                SwitchPreference(
+                    title = stringResource(R.string.appearance_text_shadow),
+                    summary = stringResource(R.string.appearance_text_shadow_summary),
+                    checked = appearance.chatTextShadowEnabled,
+                    onCheckedChange = { enabled ->
+                        update { current -> current.copy(chatTextShadowEnabled = enabled) }
+                    },
+                )
+                AnimatedVisibility(
+                    visible = appearance.chatTextShadowEnabled,
+                    enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+                    exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+                ) {
+                    TextShadowStrengthItem(
+                        radius = appearance.chatTextShadowRadius,
+                        onCommitRadius = { next ->
+                            update { current ->
+                                current.copy(chatTextShadowRadius = next).normalized()
+                            }
+                        },
+                    )
+                }
                 ArrowPreference(
                     title = stringResource(R.string.app_icon_settings_title),
                     summary = stringResource(R.string.app_icon_entry_summary),
@@ -776,6 +798,112 @@ private fun InterfaceScalePreferenceItem(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * 聊天文字阴影强度滑块（0–8）。自绘 Canvas，拖动时先更新本地 draft，松手才写回持久层，
+ * 避免拖动过程中反复触发全局重组。
+ */
+@Composable
+private fun TextShadowStrengthItem(
+    radius: Float,
+    onCommitRadius: (Float) -> Unit,
+) {
+    val persisted = radius.coerceIn(0f, 8f)
+    var draft by remember { mutableFloatStateOf(persisted) }
+    LaunchedEffect(persisted) { draft = persisted }
+    val latestPersisted by rememberUpdatedState(persisted)
+    val currentCommit by rememberUpdatedState(onCommitRadius)
+
+    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val primary = MiuixTheme.colorScheme.primary
+    val secondaryInk = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val primaryInk = MiuixTheme.colorScheme.onSurface
+    val trackBg = if (isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.10f)
+    val knobCore = if (isDark) Color(0xFF1E1F22) else Color.White
+    val density = LocalDensity.current
+    val trackHeight = with(density) { 5.dp.toPx() }
+    val knobRadius = with(density) { 9.dp.toPx() }
+    val fraction = (draft / 8f).coerceIn(0f, 1f)
+
+    fun resolveAt(x: Float, width: Float): Float {
+        if (width <= 0f) return draft
+        return ((x / width).coerceIn(0f, 1f) * 8f)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.appearance_text_shadow_strength),
+                    style = MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.Medium),
+                    color = primaryInk,
+                )
+            }
+            Text(
+                text = "${draft.roundToInt()}",
+                style = MiuixTheme.textStyles.body2.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                ),
+                color = primary,
+            )
+        }
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(28.dp)
+                .pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        val next = resolveAt(offset.x, size.width.toFloat())
+                        draft = next
+                        currentCommit(next)
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset -> draft = resolveAt(offset.x, size.width.toFloat()) },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            draft = resolveAt(change.position.x, size.width.toFloat())
+                        },
+                        onDragEnd = { currentCommit(draft) },
+                        onDragCancel = { draft = latestPersisted },
+                    )
+                },
+        ) {
+            val centerY = size.height / 2f
+            val usable = (size.width - knobRadius * 2f).coerceAtLeast(1f)
+            val startX = knobRadius
+            val knobX = startX + usable * fraction
+            val top = centerY - trackHeight / 2f
+
+            drawRoundRect(
+                color = trackBg,
+                topLeft = Offset(startX, top),
+                size = Size(usable, trackHeight),
+                cornerRadius = CornerRadius(trackHeight / 2f, trackHeight / 2f),
+            )
+            if (fraction > 0f) {
+                drawRoundRect(
+                    color = primary,
+                    topLeft = Offset(startX, top),
+                    size = Size(usable * fraction, trackHeight),
+                    cornerRadius = CornerRadius(trackHeight / 2f, trackHeight / 2f),
+                )
+            }
+            drawCircle(color = primary, radius = knobRadius, center = Offset(knobX, centerY))
+            drawCircle(color = knobCore, radius = knobRadius * 0.52f, center = Offset(knobX, centerY))
         }
     }
 }

@@ -206,6 +206,10 @@ internal object SettingsDataStore {
         stringPreferencesKey("appearance_app_icon_id")
     private val APPEARANCE_DAILY_TOKEN_BUDGET =
         longPreferencesKey("appearance_daily_token_budget")
+    private val APPEARANCE_CHAT_TEXT_SHADOW_ENABLED =
+        booleanPreferencesKey("appearance_chat_text_shadow_enabled")
+    private val APPEARANCE_CHAT_TEXT_SHADOW_RADIUS =
+        floatPreferencesKey("appearance_chat_text_shadow_radius")
     private const val SELECTED_MODEL_BY_PROVIDER_PREFIX = "selected_model_id_by_provider."
 
     private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = STORE_NAME)
@@ -422,6 +426,8 @@ internal object SettingsDataStore {
             } ?: emptyList(),
             appIconId = this[APPEARANCE_APP_ICON_ID]?.takeIf { it.isNotBlank() } ?: "default",
             dailyTokenBudget = (this[APPEARANCE_DAILY_TOKEN_BUDGET] ?: 0L).coerceAtLeast(0L),
+            chatTextShadowEnabled = this[APPEARANCE_CHAT_TEXT_SHADOW_ENABLED] ?: true,
+            chatTextShadowRadius = this[APPEARANCE_CHAT_TEXT_SHADOW_RADIUS] ?: 3f,
         ).normalized(),
     )
 
@@ -446,5 +452,7 @@ internal object SettingsDataStore {
         this[APPEARANCE_CUSTOM_QUICK_PROMPTS_JSON] = speechJson.encodeToString(normalized.customQuickPrompts)
         this[APPEARANCE_APP_ICON_ID] = normalized.appIconId
         this[APPEARANCE_DAILY_TOKEN_BUDGET] = normalized.dailyTokenBudget
+        this[APPEARANCE_CHAT_TEXT_SHADOW_ENABLED] = normalized.chatTextShadowEnabled
+        this[APPEARANCE_CHAT_TEXT_SHADOW_RADIUS] = normalized.chatTextShadowRadius
     }
 }

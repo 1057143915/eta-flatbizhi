@@ -152,9 +152,14 @@ data class AppearanceSettings(
     val customQuickPrompts: List<CustomQuickPrompt> = emptyList(),
     val appIconId: String = "default",
     val dailyTokenBudget: Long = 0L,
+    /** 聊天文字阴影：壁纸背景下提升可读性。 */
+    val chatTextShadowEnabled: Boolean = true,
+    /** 阴影强度（模糊半径，0–8）。0 等于无阴影。 */
+    val chatTextShadowRadius: Float = 3f,
 ) {
     fun normalized(): AppearanceSettings = copy(
         interfaceScale = normalizeInterfaceScale(interfaceScale),
+        chatTextShadowRadius = chatTextShadowRadius.coerceIn(0f, 8f),
         customQuickPrompts = customQuickPrompts
             .filter { it.title.isNotBlank() && it.prompt.isNotBlank() }
             .take(6),

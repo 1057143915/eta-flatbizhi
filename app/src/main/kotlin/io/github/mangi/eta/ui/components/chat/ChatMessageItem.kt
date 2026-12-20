@@ -110,7 +110,7 @@ import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardBorder
 import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardSurface
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
-import io.github.mangi.eta.ui.markdown.ChatTextShadow
+import io.github.mangi.eta.ui.markdown.chatTextShadow
 import io.github.mangi.eta.ui.markdown.MarkdownTone
 import io.github.mangi.eta.ui.markdown.StaticMarkdown
 import io.github.mangi.eta.ui.markdown.StreamingMarkdown
@@ -615,6 +615,11 @@ private fun UserMessageBubble(
         AgentFileReferencePromptCodec.parse(message.content)
     }
     val showTimestamp = !assistantOverlay && LocalAppearanceSettings.current.showMessageTimestamp
+    val localAppearance = LocalAppearanceSettings.current
+    val textShadow = chatTextShadow(
+        enabled = localAppearance.chatTextShadowEnabled,
+        radius = localAppearance.chatTextShadowRadius,
+    )
     val timestampText = remember(message.createdAt, showTimestamp) {
         if (showTimestamp && message.createdAt > 0L) formatMessageTimestamp(message.createdAt) else ""
     }
@@ -649,7 +654,7 @@ private fun UserMessageBubble(
                     style = MiuixTheme.textStyles.body1.copy(
                         lineHeight = 23.sp,
                         lineHeightStyle = EditorialLineHeightStyle,
-                        shadow = ChatTextShadow,
+                        shadow = textShadow,
                     ),
                     color = MiuixTheme.colorScheme.onSurface,
                 )
@@ -1005,6 +1010,10 @@ private fun AgentMessageBlock(
     }
 
     val appearance = LocalAppearanceSettings.current
+    val textShadow = chatTextShadow(
+        enabled = appearance.chatTextShadowEnabled,
+        radius = appearance.chatTextShadowRadius,
+    )
     val showTimestamp = !assistantOverlay && appearance.showMessageTimestamp
     val timestampText = remember(message.createdAt, showTimestamp, message.isStreaming) {
         if (showTimestamp && !message.isStreaming && message.createdAt > 0L) {
@@ -1123,7 +1132,7 @@ private fun AgentMessageBlock(
                         style = MiuixTheme.textStyles.body1.copy(
                             lineHeight = 25.sp,
                             lineHeightStyle = EditorialLineHeightStyle,
-                            shadow = ChatTextShadow,
+                            shadow = textShadow,
                         ),
                         color = MiuixTheme.colorScheme.onSurface,
                     )

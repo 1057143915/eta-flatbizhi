@@ -2,7 +2,9 @@ package io.github.mangi.eta.data.provider
 
 import android.content.Context
 import io.github.mangi.eta.data.model.Model
+import io.github.mangi.eta.data.model.ModelReasoningCapabilities
 import io.github.mangi.eta.data.model.ModelSource
+import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.model.OpenAiCompatibleProviderSetting
 import io.github.mangi.eta.data.model.OpenAiEndpointMode
 import io.github.mangi.eta.data.model.ProviderSetting
@@ -186,6 +188,7 @@ internal object MagpieGroupImporter {
                     attachment = remote.inputModalities.contains(MODALITY_IMAGE),
                     toolCall = remote.toolCall,
                     reasoning = remote.reasoning,
+                    reasoningCapabilities = reasoningCapabilities(remote),
                     source = ModelSource.REMOTE,
                     createdAt = System.currentTimeMillis(),
                 )
@@ -198,6 +201,7 @@ internal object MagpieGroupImporter {
                     attachment = remote.inputModalities.contains(MODALITY_IMAGE),
                     toolCall = remote.toolCall,
                     reasoning = remote.reasoning,
+                    reasoningCapabilities = reasoningCapabilities(remote),
                     sortOrder = index,
                 )
             }
@@ -209,6 +213,34 @@ internal object MagpieGroupImporter {
             .map { it.copy(isEnabled = false, sortOrder = merged.size + it.sortOrder) }
 
         return Merged(models = merged + offlineModels, added = added, offline = offlineModels.size)
+    }
+
+    /**
+     * 把网关的 supported_reasoning_levels 映射成 App 的思考档位能力。
+     *
+     * 关键：Magpie 的模型 id 带前缀（如 auto/gpt-6.1-sol），匹配不上内置精确目录，
+     * 若不落库 capabilities，ReasoningCapabilityResolver 会走兜底（只有 DEFAULT 一档），
+     * 表现为输入框的思考强度胶囊点开没有高低档位可选。
+     */
+    private fun reasoningCapabilities(remote: MagpieModel): ModelReasoningCapabilities? {
+        val efforts = remote.reasoningEfforts.mapNotNull(ReasoningEffort::fromWireValue)
+        if (efforts.isEmpty()) {
+            // 网关没给档位但标了 reasoning=true：至少给出 default + 可关闭两态
+            return if (remote.reasoning == true) {
+                ModelReasoningCapabilities(defaultEnabled = true, canDisable = true)
+            } else {
+                null
+            }
+        }
+        val canDisable = ReasoningEffort.OFF in efforts
+        val supported = efforts.filter { it != ReasoningEffort.OFF && it != ReasoningEffort.DEFAULT }
+        return ModelReasoningCapabilities(
+            supportedEfforts = supported,
+            defaultEffort = ReasoningEffort.MEDIUM.takeIf { ReasoningEffort.MEDIUM in supported }
+                ?: supported.firstOrNull(),
+            canDisable = canDisable,
+            defaultEnabled = true,
+        )
     }
 
     private suspend fun fetchWithRetry(apiKey: String, baseUrl: String): List<MagpieModel>? {
