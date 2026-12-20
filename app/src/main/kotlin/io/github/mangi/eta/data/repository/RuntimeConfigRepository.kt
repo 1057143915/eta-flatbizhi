@@ -205,10 +205,96 @@ internal object RuntimeConfigRepository {
             appInspectTools = primaryConfig.appInspectTools,
             appInspectAdvanced = primaryConfig.appInspectAdvanced,
             subagentTools = false,
+            orchestratorEnabled = false,
+            toolProfile = primaryConfig.toolProfile,
+            skillGitHubTools = primaryConfig.skillGitHubTools,
             thinkingEnabled = effort.enablesReasoning,
             reasoningEffort = effort,
             autoCompactionEnabled = primaryConfig.autoCompactionEnabled,
         )
+    }
+
+    /**
+     * 解析双阶段编排器（Executor 执行层）所用的模型与思考配置。
+     *
+     * 复用 [SettingsDataStore.subagentSettings]：
+     * - 若用户配置了独立副模型或显式思考档位，优先尊重用户配置；
+     * - 若未配置独立副模型且未显式指定思考档位（沿用主模型），在模型支持时自动平滑降档以加快执行。
+     */
+    suspend fun executorRuntimeConfig(
+        primaryConfig: AgentModelClient.ModelConfig,
+    ): AgentModelClient.ModelConfig {
+        val settings = SettingsDataStore.subagentSettings()
+        val secondaryModelId = settings.modelId?.takeIf { it.isNotBlank() }
+        val resolvedSecondary = if (secondaryModelId != null) {
+            ProviderRepository.ensureBuiltInsMerged()
+            ProviderRepository.allProviders().enabledModel(secondaryModelId)
+        } else {
+            null
+        }
+        val base = resolvedSecondary?.let { (provider, model) ->
+            buildRuntimeConfig(provider, model)
+        } ?: primaryConfig
+        return resolveExecutorConfig(
+            primaryConfig = primaryConfig,
+            resolvedBase = base,
+            hasExplicitSecondaryModel = resolvedSecondary != null,
+            explicitEffort = settings.resolvedReasoningEffort,
+        )
+    }
+
+    internal fun resolveExecutorConfig(
+        primaryConfig: AgentModelClient.ModelConfig,
+        resolvedBase: AgentModelClient.ModelConfig,
+        hasExplicitSecondaryModel: Boolean,
+        explicitEffort: ReasoningEffort?,
+    ): AgentModelClient.ModelConfig {
+        val capabilities = resolvedBase.reasoningCapabilities
+        val effort = when {
+            explicitEffort != null -> when {
+                capabilities != null -> capabilities.normalize(explicitEffort)
+                explicitEffort == ReasoningEffort.OFF -> ReasoningEffort.OFF
+                else -> resolvedBase.effectiveReasoningEffort
+            }
+            hasExplicitSecondaryModel -> resolvedBase.effectiveReasoningEffort
+            else -> downshiftEffortForExecutor(primaryConfig.effectiveReasoningEffort, capabilities)
+        }
+        return resolvedBase.copy(
+            terminalTools = primaryConfig.terminalTools,
+            browserTools = primaryConfig.browserTools,
+            deviceDirectTools = primaryConfig.deviceDirectTools,
+            deviceSensitiveReadTools = primaryConfig.deviceSensitiveReadTools,
+            deviceSensitiveActionTools = primaryConfig.deviceSensitiveActionTools,
+            appInspectTools = primaryConfig.appInspectTools,
+            appInspectAdvanced = primaryConfig.appInspectAdvanced,
+            subagentTools = false,
+            orchestratorEnabled = false,
+            toolProfile = primaryConfig.toolProfile,
+            skillGitHubTools = primaryConfig.skillGitHubTools,
+            thinkingEnabled = effort.enablesReasoning,
+            reasoningEffort = effort,
+            autoCompactionEnabled = primaryConfig.autoCompactionEnabled,
+        )
+    }
+
+    private fun downshiftEffortForExecutor(
+        primaryEffort: ReasoningEffort,
+        capabilities: ModelReasoningCapabilities?,
+    ): ReasoningEffort {
+        val shouldDownshift = primaryEffort in setOf(
+            ReasoningEffort.DEFAULT,
+            ReasoningEffort.HIGH,
+            ReasoningEffort.XHIGH,
+            ReasoningEffort.MAX,
+        )
+        if (!shouldDownshift || capabilities == null || capabilities.mandatory) return primaryEffort
+        val selectable = capabilities.selectableEfforts
+        return when {
+            ReasoningEffort.LOW in selectable -> ReasoningEffort.LOW
+            primaryEffort.rank > ReasoningEffort.MEDIUM.rank && ReasoningEffort.MEDIUM in selectable ->
+                ReasoningEffort.MEDIUM
+            else -> primaryEffort
+        }
     }
 
     suspend fun selectedProvider(): ProviderSetting? {
@@ -313,6 +399,7 @@ internal object RuntimeConfigRepository {
             reasoningReplayField = model.normalizedReasoningField,
             autoCompactionEnabled = Prefs.isEnabled(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
             subagentTools = Prefs.isEnabled(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
+            skillGitHubTools = Prefs.isEnabled(Prefs.Keys.AGENT_SKILL_GITHUB_TOOLS),
             systemPrompt = systemPrompt,
             anthropicVersion = (provider as? AnthropicProviderSetting)?.anthropicVersion
                 ?: AnthropicProviderSetting.DEFAULT_ANTHROPIC_VERSION,

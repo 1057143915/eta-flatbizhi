@@ -1,12 +1,14 @@
 package io.github.mangi.eta.agent.virtualdisplay
 
 import android.os.Binder
+import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
 import android.view.Display
 import android.view.Surface
+import androidx.annotation.RequiresApi
 import io.github.mangi.eta.agent.accessibility.AccessibilityProtectionProtocol
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -357,6 +359,30 @@ internal object VirtualDisplayCommandMain {
         val activityThreadClass = Class.forName("android.app.ActivityThread")
         val thread = activityThreadClass.getMethod("systemMain").invoke(null)
         val systemContext = activityThreadClass.getMethod("getSystemContext").invoke(thread) as android.content.Context
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            createTrustedVirtualDisplayApi34(systemContext, surface, width, height, densityDpi)
+        } else {
+            val dm = systemContext.getSystemService(android.hardware.display.DisplayManager::class.java)
+            dm?.createVirtualDisplay(
+                CanvasRoutingPolicy.VIRTUAL_DISPLAY_NAME,
+                width,
+                height,
+                densityDpi,
+                surface,
+                CanvasRoutingPolicy.TRUSTED_INTERACTIVE_FLAGS,
+            )
+        }
+    }.getOrNull()
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    @android.annotation.SuppressLint("WrongConstant")
+    private fun createTrustedVirtualDisplayApi34(
+        systemContext: android.content.Context,
+        surface: Surface,
+        width: Int,
+        height: Int,
+        densityDpi: Int,
+    ): android.hardware.display.VirtualDisplay? {
         val config = android.hardware.display.VirtualDisplayConfig.Builder(
             CanvasRoutingPolicy.VIRTUAL_DISPLAY_NAME,
             width,
@@ -374,7 +400,7 @@ internal object VirtualDisplayCommandMain {
                 it.parameterTypes[0] == android.content.Context::class.java &&
                 it.parameterTypes[2] == android.hardware.display.VirtualDisplayConfig::class.java
         }
-        if (createMethod != null) {
+        return if (createMethod != null) {
             val args = arrayOfNulls<Any?>(createMethod.parameterCount)
             args[0] = systemContext
             args[1] = null // MediaProjection
@@ -384,7 +410,7 @@ internal object VirtualDisplayCommandMain {
             val dm = systemContext.getSystemService(android.hardware.display.DisplayManager::class.java)
             dm?.createVirtualDisplay(config)
         }
-    }.getOrNull()
+    }
 
     private fun moveTaskToMainDisplay(request: JSONObject): JSONObject {
         val displayId = request.optInt("display_id", Display.INVALID_DISPLAY)

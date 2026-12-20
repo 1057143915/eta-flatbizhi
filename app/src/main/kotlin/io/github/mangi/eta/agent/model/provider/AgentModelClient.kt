@@ -32,10 +32,12 @@ import org.json.JSONObject
 import io.github.mangi.eta.agent.model.AgentContextSnapshot
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.AgentLoop
+import io.github.mangi.eta.agent.model.AgentLoopGuard
 import io.github.mangi.eta.agent.model.AgentMessage
 import io.github.mangi.eta.agent.model.AgentPromptBuilder
 import io.github.mangi.eta.agent.model.AgentToolBatchRecovery
 import io.github.mangi.eta.agent.model.AgentToolDefinition
+import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.agent.model.AssistantScreenContextProjection
 import io.github.mangi.eta.agent.model.catalog.AgentToolCatalog
 import io.github.mangi.eta.agent.model.format.AgentTraceFormatter
@@ -78,6 +80,7 @@ internal object AgentModelClient {
                     reasoningEffort = effort,
                     autoCompactionEnabled = Prefs.isEnabled(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
                     subagentTools = Prefs.isEnabled(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
+                    skillGitHubTools = Prefs.isEnabled(Prefs.Keys.AGENT_SKILL_GITHUB_TOOLS),
                 )
             }
         }
@@ -101,6 +104,7 @@ internal object AgentModelClient {
             systemPrompt = BuiltinProviders.DEFAULT_SYSTEM_PROMPT,
             autoCompactionEnabled = Prefs.isEnabled(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
             subagentTools = Prefs.isEnabled(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
+            skillGitHubTools = Prefs.isEnabled(Prefs.Keys.AGENT_SKILL_GITHUB_TOOLS),
             terminalTools = Prefs.isEnabled(Prefs.Keys.AGENT_TERMINAL_TOOLS),
             browserTools = Prefs.isEnabled(Prefs.Keys.AGENT_BROWSER_TOOLS),
             deviceDirectTools = Prefs.isEnabled(Prefs.Keys.AGENT_DEVICE_DIRECT_TOOLS),
@@ -142,38 +146,55 @@ internal object AgentModelClient {
         toolFilter: ((JSONArray) -> JSONArray)? = null,
         onContextSnapshot: (AgentContextSnapshot) -> Unit = {},
         onTranscript: (List<ConversationMessage>) -> Unit = {},
-        onEvent: (AgentEvent) -> Unit = {}
+        loopGuardConfig: AgentLoopGuard.Config? = null,
+        emitLoopGuardHardStopToUser: Boolean = true,
+        externalSteeringPending: (() -> Boolean)? = null,
+        earlyStopToolName: String? = null,
+        onLoopStopMeta: ((AgentLoop.StopMeta) -> Unit)? = null,
+        onEvent: (AgentEvent) -> Unit = {},
     ): ModelResponse.Text {
         config.validate()
+        val activeProfile = AgentToolProfile.fromWireValue(config.toolProfile)
+        val effectiveConfig = if (activeProfile == AgentToolProfile.PURE_CHAT) {
+            config.copy(hostedWebSearchEnabled = false)
+        } else {
+            config
+        }
         val initialCapabilities = capabilitiesProvider()
         fun toolsFor(capabilities: AgentToolCapabilities): List<AgentToolDefinition> {
-            if (rewriteReply) return emptyList()
+            if (rewriteReply || activeProfile == AgentToolProfile.PURE_CHAT) return emptyList()
+            val allowSkillGitHub = effectiveConfig.skillGitHubTools && activeProfile == AgentToolProfile.ALL
             val tools = AgentToolCatalog.build(
-                terminalTools = config.terminalTools,
-                browserTools = config.browserTools,
-                deviceDirectTools = config.deviceDirectTools,
-                deviceSensitiveReadTools = config.deviceSensitiveReadTools,
-                deviceSensitiveActionTools = config.deviceSensitiveActionTools,
-                appInspectTools = config.appInspectTools,
-                appInspectAdvanced = config.appInspectAdvanced,
-                skillGitHubDiscovery = true,
-                skillGitHubInstall = true,
+                terminalTools = effectiveConfig.terminalTools,
+                browserTools = effectiveConfig.browserTools,
+                deviceDirectTools = effectiveConfig.deviceDirectTools,
+                deviceSensitiveReadTools = effectiveConfig.deviceSensitiveReadTools,
+                deviceSensitiveActionTools = effectiveConfig.deviceSensitiveActionTools,
+                appInspectTools = effectiveConfig.appInspectTools,
+                appInspectAdvanced = effectiveConfig.appInspectAdvanced,
+                skillGitHubDiscovery = allowSkillGitHub,
+                skillGitHubInstall = allowSkillGitHub,
                 memoryTools = memoryContext.enabled,
                 memoryWritable = roleplayContext == null,
                 capabilities = capabilities,
-                localWebSearch = !config.usesHostedWebSearch,
+                localWebSearch = !effectiveConfig.usesHostedWebSearch,
                 disabledTools = Prefs.disabledTools(),
             )
             for (index in 0 until additionalTools.length()) {
                 tools.put(additionalTools.opt(index))
             }
             val filtered = toolFilter?.invoke(tools) ?: tools
-            return AgentToolDefinition.fromJsonArray(filtered)
+            val profiled = activeProfile.filterTools(filtered)
+            return AgentToolDefinition.fromJsonArray(profiled)
         }
         val tools = toolsFor(initialCapabilities)
-        val initialVisibleToolNames = if (rewriteReply) emptySet() else tools.mapTo(mutableSetOf()) { it.name }
+        val initialVisibleToolNames = if (rewriteReply || activeProfile == AgentToolProfile.PURE_CHAT) {
+            emptySet()
+        } else {
+            tools.mapTo(mutableSetOf()) { it.name }
+        }
         val initialSystemMessages = AgentPromptBuilder.buildSystemMessages(
-            config = config,
+            config = effectiveConfig,
             skillContext = skillContext,
             memoryContext = memoryContext,
             rootAvailable = initialCapabilities.rootAvailable,
@@ -227,9 +248,13 @@ internal object AgentModelClient {
             val capabilities = capabilitiesProvider()
             if (capabilities.rootAvailable != promptRootAvailable) {
                 publishedTools = toolsFor(capabilities)
-                val visibleNames = if (rewriteReply) emptySet() else publishedTools.mapTo(mutableSetOf()) { it.name }
+                val visibleNames = if (rewriteReply || activeProfile == AgentToolProfile.PURE_CHAT) {
+                    emptySet()
+                } else {
+                    publishedTools.mapTo(mutableSetOf()) { it.name }
+                }
                 val systemMessages = AgentPromptBuilder.buildSystemMessages(
-                    config = config,
+                    config = effectiveConfig,
                     skillContext = skillContext,
                     memoryContext = memoryContext,
                     rootAvailable = capabilities.rootAvailable,
@@ -259,7 +284,7 @@ internal object AgentModelClient {
             onContextSnapshot = if (rewriteReply) ({ _ -> }) else onContextSnapshot,
             onTranscript = onTranscript,
             sessionId = sessionId,
-            config = config,
+            config = effectiveConfig,
             messages = messages,
             tools = tools,
             provider = provider,
@@ -286,6 +311,14 @@ internal object AgentModelClient {
             roleplayContext = roleplayContext,
             initialSupplementIndex = initialSupplementIndex,
             toolsForRound = ::toolsForRound,
+            loopGuard = when {
+                rewriteReply || activeProfile == AgentToolProfile.PURE_CHAT -> null
+                loopGuardConfig != null -> AgentLoopGuard(loopGuardConfig)
+                else -> AgentLoopGuard()
+            },
+            emitLoopGuardHardStopToUser = emitLoopGuardHardStopToUser,
+            externalSteeringPending = externalSteeringPending,
+            earlyStopToolName = earlyStopToolName,
         )
         val result = try {
             if (compactOnly) loop.compactOnly() else loop.run()
@@ -301,6 +334,7 @@ internal object AgentModelClient {
                 )),
             )
         }
+        onLoopStopMeta?.invoke(result.stopMeta)
         return ModelResponse.Text(
             content = result.content,
             contextSnapshot = if (rewriteReply) null else loop.contextSnapshot(),
@@ -417,6 +451,9 @@ internal object AgentModelClient {
         val customBody: List<CustomBody> = emptyList(),
         val autoCompactionEnabled: Boolean = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
         val subagentTools: Boolean = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
+        val toolProfile: String = AgentToolProfile.ALL.wireValue,
+        val skillGitHubTools: Boolean = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_SKILL_GITHUB_TOOLS),
+        val orchestratorEnabled: Boolean = false,
         val authMode: String = ProviderAuthModes.API_KEY,
     ) {
         val usesHostedWebSearch: Boolean

@@ -241,9 +241,11 @@ private fun AgentWorkHeader(
                     failed = false,
                 ).title
             } else if (runningTool.isTerminalTool()) {
-                extractTerminalFirstCommand(runningTool.command)?.let { cmd ->
-                    "${toolDisplayName(runningTool.toolName)} · $cmd"
-                } ?: runningTool.argumentsSummary.ifBlank { toolDisplayName(runningTool.toolName) }
+                resolveTerminalDisplayTitle(
+                    argumentsSummary = runningTool.argumentsSummary,
+                    command = runningTool.command,
+                    displayName = toolDisplayName(runningTool.toolName),
+                )
             } else {
                 runningTool.argumentsSummary.ifBlank { toolDisplayName(runningTool.toolName) }
             }

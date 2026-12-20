@@ -569,6 +569,8 @@ fun AgentAppRoot(
                             AgentHomeScreen(
                                 state = agentState.homeState,
                                 modelPickerState = agentState.modelPickerState,
+                                toolProfile = agentState.currentToolProfile,
+                                orchestratorEnabled = agentState.currentOrchestratorEnabled,
                                 isBranching = agentState.isBranchingCurrentConversation,
                                 conversationKey = agentState.conversationPaneState.selectedConversationId,
                                 topInset = shellPadding.calculateTopPadding(),
@@ -576,6 +578,12 @@ fun AgentAppRoot(
                                     when (action) {
                                         is AgentHomeAction.ReasoningEffortChanged ->
                                             agentState.updateReasoningEffort(action.effort)
+                                        is AgentHomeAction.ToolProfileSelected ->
+                                            agentState.updateToolProfile(
+                                                io.github.mangi.eta.agent.model.AgentToolProfile.fromWireValue(action.profileWireValue),
+                                            )
+                                        is AgentHomeAction.OrchestratorModeChanged ->
+                                            agentState.updateOrchestratorEnabled(action.enabled)
                                         AgentHomeAction.CompactContext -> agentState.compactCurrentContext()
                                         AgentHomeAction.LoadEarlierMessages -> agentState.loadEarlierMessages()
                                         is AgentHomeAction.HistoryViewportChanged -> agentState.updateHistoryViewport(action.atLatest)

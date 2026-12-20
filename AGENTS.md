@@ -6,7 +6,7 @@
 
 ## 1. 项目定位与 Git 工作流
 
-- **项目说明**：基于 `Mangi-11/Eta`（`v4.0.0`）持续演进（当前 `v4.5.0`）的极简扁平 UI、聊天背景自定义、原生富格式渲染、交互式方案询问、Token 监控、自助诊断医生与可拖动悬浮胶囊客户端（桌面显示名 `Eta Flat`）。仓库仅托管源码与 `update.json` / `CHANGELOG.md` / `docs/known-issues.md`，不提交或上传编译产物 APK，发布包统一走双网盘。
+- **项目说明**：基于 `Mangi-11/Eta`（`v4.0.0`）持续演进（当前 `v4.7.0`）的极简扁平 UI、聊天背景自定义、原生富格式渲染、交互式方案询问、Token 监控、自助诊断医生与可拖动悬浮胶囊客户端（桌面显示名 `Eta Flat`）。仓库仅托管源码与 `update.json` / `CHANGELOG.md` / `docs/known-issues.md`，不提交或上传编译产物 APK，发布包统一走双网盘。
 - **活跃主开发分支**：`feat/chat-flat-rich-ui`（远端默认分支）。
 - **远端仓库布局**：
   - `origin`：`https://github.com/ZhengNan-dev/eta-flat.git`（Eta Flat 公开衍生仓库，所有新增功能提交与推送均指向此处）
@@ -120,4 +120,4 @@ $env:ANDROID_NDK_HOME = '<path-to-android-ndk-r27c>' # 重编 libeta_quickjs.so 
 8. **应用运行时透视（`app_inspect`）红线**：
    - 坚持零注入只读方案（严禁 `ptrace` / `.so` 注入），密码输入框在原生层强制输出 `[REDACTED_PASSWORD]`；默认档强制鉴权脱敏、`FLAG_SECURE` 拦截与金融/密码管理器黑名单，高级档须经风险弹窗确认后才开放 `inspect_object` / `find_instances` 与隐私例外。
    - Android 14+ ARM64 Scudo 原生指针携带高字节 TBI tag，原生读取 `DexFile*`/`ArtField*` 等指针须经 `untag_addr` 去标签；`cdex` 数据区优先兼容 `hdr + 124` 与 `DexFile` 指针并校验字符串；修改 `AppInspectCalibrationProbe` 探针字段须保持 ProGuard `-keep` 并递增 `PROFILE_VERSION` 自动失效旧缓存。
-   - 新版本全部功能收齐前暂不修改 `versionName`/`versionCode`（当前保持 `4.5.0`）、`CHANGELOG.md` 与 `update.json`。
+   - 发版边界：当前版本为 `4.7.0`（`versionCode = 2026122001`，`EtaDatabase = v35`）；下次开发新特性收齐前暂不提前修改版本号、`CHANGELOG.md` 与 `update.json`。

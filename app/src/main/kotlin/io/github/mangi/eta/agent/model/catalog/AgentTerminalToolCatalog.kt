@@ -13,7 +13,7 @@ internal object AgentTerminalToolCatalog {
                 description = "执行 Shell 命令，直接提供 command 即可。默认环境、身份和工作目录见本次运行上下文。" +
                     "需要保留 cd、环境变量等 Shell 状态时，先 action=open，再通过 session_id 执行命令，最后 action=close。" +
                     "单次命令结束后进程会回收，勿用 & 挂后台；耗时或后台命令使用 terminal_job，跨运行的后台服务使用 terminal_daemon。" +
-                    "已知文件的读写、编辑和搜索优先使用对应文件工具。",
+                    "已知文件的读写、编辑和搜索优先使用对应文件工具。执行命令时建议填写简短中文 description 说明意图。",
                 parameters = parameters(
                     commandProperties()
                         .put("action", action("exec", "open", "close", "check_root")
@@ -53,6 +53,7 @@ internal object AgentTerminalToolCatalog {
                     executionProperties()
                         .put("action", action("start", "list", "logs", "stop"))
                         .put("command", text("start 要执行的命令，使用实际环境支持的 Shell 语法。"))
+                        .put("description", text("可选的简短中文意图说明（5–14 字，如“启动本地预览服务”），用于聊天界面主标题展示，不写原始命令行。"))
                         .put("task_id", text("start 或 list 返回的任务 ID；logs、stop 使用。")),
                     "action",
                 ),
@@ -69,6 +70,7 @@ internal object AgentTerminalToolCatalog {
 
     private fun commandProperties(): JSONObject = executionProperties()
         .put("command", text("要执行的命令，使用实际环境支持的 Shell 语法。"))
+        .put("description", text("可选的简短中文意图说明（5–14 字，如“检查仓库状态”“编译调试安装包”），用于聊天界面主标题展示，不写原始命令行。"))
         .put("timeout_ms", integer("命令超时毫秒，默认 30000，最多 180000。超时会终止命令；会话命令超时也会关闭会话。"))
         .put("merge_stderr", bool("是否把 stderr 合并到 stdout，默认 false。"))
 

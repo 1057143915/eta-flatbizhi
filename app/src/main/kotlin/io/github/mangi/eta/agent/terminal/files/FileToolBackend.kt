@@ -25,6 +25,11 @@ internal data class FileToolWriteResult(
     val atomic: Boolean,
 )
 
+internal data class FileToolReadSnapshot(
+    val stat: FileToolStat,
+    val bytes: ByteArray,
+)
+
 internal class FileToolException(val code: String, message: String) : Exception(message)
 
 /** 参数中的路径均属于后端自身的命名空间；实现必须在每次操作时重新检查访问边界。 */
@@ -35,6 +40,17 @@ internal interface FileToolBackend {
     fun resolve(path: String): String
     fun stat(path: String): FileToolStat
     fun readBytes(path: String, offset: Long, limit: Int): ByteArray
+
+    /**
+     * 可选的单次合并读取原语：在一次后端调用内完成路径解析、前置 stat、窗口读取与后置 stat。
+     * 返回 null 时调用方回退到 resolve + stat + readBytes + stat 常规路径。
+     */
+    fun readWindowSnapshot(
+        path: String,
+        offset: Long,
+        limit: Int,
+        expectedRevision: String? = null,
+    ): FileToolReadSnapshot? = null
 
     /** offset 为目录原始枚举位置，不能在分页前过滤。顺序由后端保持，变动通过 revision 检测。 */
     fun list(path: String, offset: Int, limit: Int, expectedRevision: String? = null): FileToolDirectoryPage

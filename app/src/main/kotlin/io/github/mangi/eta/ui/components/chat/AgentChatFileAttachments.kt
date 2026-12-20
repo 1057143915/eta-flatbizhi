@@ -8,6 +8,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,20 +28,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
@@ -50,12 +59,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -64,12 +77,15 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.model.AgentFileReference
 import io.github.mangi.eta.agent.model.AgentFileReferenceKind
+import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
 import io.github.mangi.eta.ui.components.chat.shell.FlatAttachmentMenuItem
 import io.github.mangi.eta.ui.components.chat.shell.FlatAttachmentPopup
+import io.github.mangi.eta.ui.components.chat.shell.FlatChatPalette
 import io.github.mangi.eta.ui.components.chat.shell.LocalChatShellMode
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import top.yukonga.miuix.kmp.basic.Icon
@@ -95,7 +111,6 @@ import top.yukonga.miuix.kmp.icon.glass.ImageOutline
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.LocalWindowComponentFrame
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.color
@@ -169,13 +184,9 @@ internal fun rememberInputBarPopupLayout(
     measuredHeightPx: Float,
 ): InputBarPopupLayout {
     val density = LocalDensity.current
-    val existingFrameInsets = LocalWindowComponentFrame.current?.insets
-    val baseSafeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout).union(WindowInsets.ime)
-    val safeInsets = if (existingFrameInsets != null) {
-        baseSafeInsets.union(existingFrameInsets)
-    } else {
-        baseSafeInsets
-    }
+    // miuix-glass 0.9.5-rc01 的 GlassPopupSurface 内部仅读取 systemBars 与 displayCutout，
+    // 不读取 ime 与 LocalWindowComponentFrame；此处保持相同边界，才能准确预判其展开方向并反推补偿 gap。
+    val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
     val statusBarTopPx = safeInsets.getTop(density).toFloat()
     val windowBottomPx = LocalWindowInfo.current.containerSize.height - safeInsets.getBottom(density).toFloat()
     return with(density) {
@@ -197,6 +208,10 @@ internal fun rememberInputBarPopupLayout(
 internal fun AgentAttachmentPickerButton(
     glassBackdrop: Backdrop?,
     inputContainerTopPx: Float,
+    toolProfile: AgentToolProfile = AgentToolProfile.ALL,
+    onToolProfileSelected: (AgentToolProfile) -> Unit = {},
+    orchestratorEnabled: Boolean = false,
+    onOrchestratorEnabledChange: (Boolean) -> Unit = {},
     onAttachImage: (String) -> Unit,
     onAttachFiles: (List<String>) -> Unit,
     onAttachFolder: (String) -> Unit,
@@ -204,6 +219,7 @@ internal fun AgentAttachmentPickerButton(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     var showPopup by remember { mutableStateOf(false) }
     var showPathDialog by remember { mutableStateOf(false) }
     var showPhotoPickerFallbackDialog by remember { mutableStateOf(false) }
@@ -339,6 +355,27 @@ internal fun AgentAttachmentPickerButton(
                 visible = showPopup,
                 items = menuItems,
                 onDismiss = { showPopup = false },
+                headerContent = { palette ->
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ToolProfileSegmentedSection(
+                            selected = toolProfile,
+                            palette = palette,
+                            onSelect = { profile ->
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToolProfileSelected(profile)
+                            },
+                        )
+                        OrchestratorToggleRow(
+                            checked = orchestratorEnabled,
+                            enabled = toolProfile != AgentToolProfile.PURE_CHAT,
+                            palette = palette,
+                            onToggle = { next ->
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOrchestratorEnabledChange(next)
+                            },
+                        )
+                    }
+                },
             )
         } else {
             val overlayBackdrop = currentGlassOverlayBackdrop() ?: glassBackdrop
@@ -360,6 +397,34 @@ internal fun AgentAttachmentPickerButton(
                         )
                     },
                 ) {
+                    val sectionPrefix = stringResource(R.string.tool_profile_section_title)
+                    val profileOptions = listOf(
+                        Triple(AgentToolProfile.ALL, stringResource(R.string.tool_profile_all_label), Icons.Rounded.AutoAwesome),
+                        Triple(AgentToolProfile.FOCUS_DEV, stringResource(R.string.tool_profile_focus_dev_label), Icons.Rounded.Terminal),
+                        Triple(AgentToolProfile.PURE_CHAT, stringResource(R.string.tool_profile_pure_chat_label), Icons.Rounded.ChatBubbleOutline),
+                    )
+                    profileOptions.forEach { (profile, label, icon) ->
+                        GlassPopupItem(
+                            text = "$sectionPrefix · $label",
+                            icon = icon,
+                            selected = toolProfile == profile,
+                            onClick = {
+                                showPopup = false
+                                onToolProfileSelected(profile)
+                            },
+                        )
+                    }
+                    if (toolProfile != AgentToolProfile.PURE_CHAT) {
+                        GlassPopupItem(
+                            text = "$sectionPrefix · ${stringResource(R.string.orchestrator_mode_label)}",
+                            icon = Icons.Rounded.AccountTree,
+                            selected = orchestratorEnabled,
+                            onClick = {
+                                showPopup = false
+                                onOrchestratorEnabledChange(!orchestratorEnabled)
+                            },
+                        )
+                    }
                     options.forEachIndexed { index, option ->
                         GlassPopupItem(
                             text = option,
@@ -420,6 +485,172 @@ internal fun AgentAttachmentPickerButton(
                 runCatching { documentImagePicker.launch(arrayOf("image/*")) }
             },
         )
+    }
+}
+
+@Composable
+private fun ToolProfileSegmentedSection(
+    selected: AgentToolProfile,
+    palette: FlatChatPalette,
+    onSelect: (AgentToolProfile) -> Unit,
+) {
+    val activeDesc = when (selected) {
+        AgentToolProfile.ALL -> stringResource(R.string.tool_profile_all_desc)
+        AgentToolProfile.FOCUS_DEV -> stringResource(R.string.tool_profile_focus_dev_desc)
+        AgentToolProfile.PURE_CHAT -> stringResource(R.string.tool_profile_pure_chat_desc)
+    }
+    val segments = listOf(
+        AgentToolProfile.ALL to stringResource(R.string.tool_profile_all_short),
+        AgentToolProfile.FOCUS_DEV to stringResource(R.string.tool_profile_focus_dev_short),
+        AgentToolProfile.PURE_CHAT to stringResource(R.string.tool_profile_pure_chat_short),
+    )
+    val trackShape = RoundedCornerShape(14.dp)
+    val pillShape = RoundedCornerShape(11.dp)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.tool_profile_section_title),
+                style = MiuixTheme.textStyles.footnote1.copy(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = palette.textSecondary,
+                maxLines = 1,
+            )
+            Text(
+                text = activeDesc,
+                style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
+                color = palette.textSecondary.copy(alpha = 0.78f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(trackShape)
+                .background(palette.surfaceMuted, trackShape)
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            segments.forEach { (profile, label) ->
+                val isSelected = selected == profile
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(pillShape)
+                        .then(
+                            if (isSelected) {
+                                Modifier
+                                    .background(palette.surfaceElevated, pillShape)
+                                    .border(0.5.dp, palette.borderSubtle, pillShape)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .clickable(role = Role.RadioButton) { onSelect(profile) }
+                        .padding(vertical = 7.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MiuixTheme.textStyles.footnote1.copy(
+                            fontSize = 13.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                        color = if (isSelected) palette.textPrimary else palette.textSecondary,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OrchestratorToggleRow(
+    checked: Boolean,
+    enabled: Boolean,
+    palette: FlatChatPalette,
+    onToggle: (Boolean) -> Unit,
+) {
+    val active = checked && enabled
+    val primary = MiuixTheme.colorScheme.primary
+    val rowShape = RoundedCornerShape(12.dp)
+    val trackColor = if (active) primary else palette.surfaceMuted
+    val contentAlpha = if (enabled) 1f else 0.45f
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .clip(rowShape)
+            .background(
+                color = if (active) primary.copy(alpha = 0.08f) else palette.surfaceMuted.copy(alpha = 0.55f),
+                shape = rowShape,
+            )
+            .border(
+                width = 0.5.dp,
+                color = if (active) primary.copy(alpha = 0.28f) else palette.borderSubtle,
+                shape = rowShape,
+            )
+            .clickable(enabled = enabled, role = Role.Switch) { onToggle(!checked) }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.AccountTree,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = (if (active) primary else palette.textSecondary).copy(alpha = contentAlpha),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.orchestrator_mode_label),
+                style = MiuixTheme.textStyles.footnote1.copy(
+                    fontSize = 13.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+                color = palette.textPrimary.copy(alpha = contentAlpha),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = stringResource(
+                    if (enabled) R.string.orchestrator_mode_desc else R.string.orchestrator_mode_disabled_pure_chat,
+                ),
+                style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
+                color = palette.textSecondary.copy(alpha = if (enabled) 0.85f else 0.55f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(width = 34.dp, height = 20.dp)
+                .clip(CircleShape)
+                .background(trackColor.copy(alpha = if (enabled) 1f else 0.5f), CircleShape)
+                .padding(2.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(if (active) Alignment.CenterEnd else Alignment.CenterStart)
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(palette.surfaceElevated, CircleShape)
+                    .border(0.5.dp, palette.borderSubtle, CircleShape),
+            )
+        }
     }
 }
 

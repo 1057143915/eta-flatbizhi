@@ -63,6 +63,20 @@ internal fun validateSpeechSettings(
                 SpeechErrorCode.CONFIGURATION,
                 AppStrings.get(R.string.voice_i18n_config_tts_required, "请先在设置中配置语音播报"),
             )
+            TtsProvider.SYSTEM -> {
+                if (settings.systemTts.speechRate !in 0.5f..2.0f) {
+                    throw SpeechFailure(
+                        SpeechErrorCode.CONFIGURATION,
+                        AppStrings.get(R.string.voice_i18n_config_system_rate_range, "系统播报语速须在 0.5～2 倍之间"),
+                    )
+                }
+                if (settings.systemTts.pitch !in 0.5f..2.0f) {
+                    throw SpeechFailure(
+                        SpeechErrorCode.CONFIGURATION,
+                        AppStrings.get(R.string.voice_i18n_config_system_pitch_range, "系统播报音调须在 0.5～2 倍之间"),
+                    )
+                }
+            }
             TtsProvider.QWEN -> {
                 required(secrets.qwenTts, R.string.voice_i18n_field_qwen_tts_api_key, "千问播报 API Key")
                 required(settings.qwenVoice, R.string.voice_i18n_field_voice, "音色")
@@ -118,6 +132,7 @@ internal fun validateSpeechSettings(
             }
         }
     } else when (settings.asr) {
+        AsrProvider.SYSTEM -> Unit
         AsrProvider.MIMO -> {
             required(secrets.mimoAsr, R.string.voice_i18n_field_mimo_asr_api_key, "MiMo 识别 API Key")
             speechBaseUrl(settings.mimoAsr.baseUrl)

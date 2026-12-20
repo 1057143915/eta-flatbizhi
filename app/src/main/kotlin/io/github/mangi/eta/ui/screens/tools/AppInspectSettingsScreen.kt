@@ -1,6 +1,7 @@
 package io.github.mangi.eta.ui.screens.tools
 
 import android.content.SharedPreferences
+import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -152,6 +153,17 @@ internal fun AppInspectSettingsScreen(onBack: () -> Unit) {
                             }
                         },
                         enabled = prefs != null,
+                    )
+                }
+
+                if (Build.VERSION.SDK_INT in 1 until Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    InspectStatusBanner(
+                        text = stringResource(R.string.app_inspect_android13_notice),
+                        tint = StatusWarning,
+                        icon = Icons.Rounded.WarningAmber,
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = 10.dp),
                     )
                 }
 

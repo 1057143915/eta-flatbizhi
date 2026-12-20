@@ -6,6 +6,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.overlay.toolDisplayName
+import io.github.mangi.eta.agent.model.format.TerminalCommandSemanticFormatter
 import io.github.mangi.eta.agent.terminal.files.DiffLine
 import io.github.mangi.eta.agent.terminal.files.DiffLineKind
 import io.github.mangi.eta.agent.terminal.files.FileActivityPayload
@@ -499,6 +500,42 @@ internal fun terminalFailureDetailLine(resultSummary: String?): String? {
     if (lines.size <= 1) return null
     return lines.drop(1).lastOrNull { it != "…" }
 }
+
+/**
+ * 终端行主标题：优先突出模型提供的白话 description；缺失时走轻量命令语义兜底翻译；
+ * 绝不把原始命令行（如 `rm -rf ...`）直接放上主标题，原始命令留给展开详情查看。
+ */
+internal fun resolveTerminalDisplayTitle(
+    argumentsSummary: String,
+    command: String?,
+    displayName: String,
+): String {
+    val trimmed = argumentsSummary.trim()
+    val parts = trimmed.split(" · ").map(String::trim).filter(String::isNotEmpty)
+    val isLinux = parts.any { it.equals("Linux", ignoreCase = true) || it.equals("Alpine", ignoreCase = true) || it.equals("Debian", ignoreCase = true) }
+    val customDesc = if (parts.size >= 2 && parts[0] in TERMINAL_PREFIX_LABELS && parts[1] !in GENERIC_TERMINAL_ACTIONS) {
+        parts[1]
+    } else {
+        null
+    }
+    if (customDesc != null) {
+        return if (isLinux) "$customDesc (Linux)" else customDesc
+    }
+    val semantic = TerminalCommandSemanticFormatter.describe(command)
+    if (semantic != null) {
+        return if (isLinux) "$semantic (Linux)" else semantic
+    }
+    return trimmed.ifBlank { displayName }
+}
+
+private val TERMINAL_PREFIX_LABELS = setOf("终端", "异步命令", "后台服务", "Terminal", "Async command", "Background service")
+private val GENERIC_TERMINAL_ACTIONS = setOf(
+    "执行命令", "单次执行", "创建会话", "关闭终端", "检测 Root 授权", "读取后台输出", "终端操作",
+    "启动命令", "任务列表", "读取输出", "等待完成", "停止命令", "任务操作",
+    "启动服务", "服务列表", "查看日志", "停止服务", "服务操作",
+    "启动守护任务", "守护任务列表", "查看守护日志", "停止守护任务",
+    "Android", "Linux", "Alpine", "Debian", "root", "user",
+)
 
 private val WHITESPACE_REGEX = Regex("\\s+")
 private val TERMINAL_EXIT_CODE_REGEX = Regex(

@@ -350,4 +350,59 @@ class SpeechLifecycleTest {
             frames.cancel()
         }
     }
+
+    @Test fun systemAsrBypassesRecorderSupportsPreviewFinishAndCancel() {
+        var recorderCreated = false
+        var stopped = false
+        var canceled = false
+        val transcript = CompletableDeferred<String>()
+        val sysController = SpeechInputController(
+            context = RuntimeEnvironment.getApplication(),
+            scope = scope,
+            createRecorder = {
+                recorderCreated = true
+                FakeStreamSession()
+            },
+            recognizeSystem = { _, settings, _, onControl, onReady, onLevel, onPreview, onRecognizing ->
+                assertEquals(AsrProvider.SYSTEM, settings.asr)
+                onControl(object : SystemSpeechControl {
+                    override fun stopListening() {
+                        stopped = true
+                        onRecognizing()
+                    }
+
+                    override fun cancel() {
+                        canceled = true
+                        transcript.cancel()
+                    }
+                })
+                onReady()
+                onLevel(0.6f)
+                onPreview("你好世界")
+                transcript.await()
+            },
+            onResult = results::add,
+        )
+        try {
+            sysController.start(settings = SpeechSettings(asr = AsrProvider.SYSTEM), credentials = SpeechCredentials())
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(recorderCreated)
+            assertEquals(EtaSpeechPhase.LISTENING, sysController.state.value.phase)
+            assertEquals("你好世界", sysController.state.value.preview)
+            assertEquals(0.6f, sysController.state.value.level, 0.01f)
+
+            sysController.finish()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(stopped)
+            assertEquals(EtaSpeechPhase.RECOGNIZING, sysController.state.value.phase)
+
+            transcript.complete("你好世界")
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(listOf("你好世界"), results)
+            assertFalse(sysController.state.value.active)
+            assertTrue(canceled)
+        } finally {
+            sysController.cancel()
+        }
+    }
 }

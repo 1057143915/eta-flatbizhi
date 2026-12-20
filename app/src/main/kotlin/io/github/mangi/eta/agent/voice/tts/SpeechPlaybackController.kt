@@ -6,6 +6,7 @@ import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.data.model.SpeechCredentials
 import io.github.mangi.eta.data.model.SpeechSettings
+import io.github.mangi.eta.data.model.TtsProvider
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
 import java.io.Closeable
 import kotlinx.coroutines.CancellationException
@@ -42,6 +43,7 @@ internal class SpeechPlaybackController(
     /** 整篇单会话流式合成；为 null 时只用逐段请求。 */
     private val streamSynthesize: (suspend (SpeechSettings, SpeechCredentials, List<String>, (ByteArray) -> Unit) -> Unit)? = ::streamSpeech,
     private val createOutput: () -> SpeechAudioOutput = ::SpeechPcmOutput,
+    private val playSystem: suspend (Context, SpeechSettings, List<String>, () -> Unit) -> Unit = ::playSystemSpeech,
 ) {
     private val mutableState = MutableStateFlow(SpeechPlaybackState())
     val state = mutableState.asStateFlow()
@@ -76,15 +78,20 @@ internal class SpeechPlaybackController(
                     )
                 }
                 lease?.requestPlaybackFocus { beforePlayback(); playbackActive = true }
-                val player = createOutput()
-                output = player
-                playChunks(config, secrets, SpeechText.chunks(readable), player) {
+                val onFirstAudio: () -> Unit = {
                     scope.launch(Dispatchers.Main.immediate) {
                         if (session == generation) mutableState.value = SpeechPlaybackState(messageId)
                     }
                 }
-                player.finish()
-                withTimeout(180_000) { while (!player.drained()) delay(20) }
+                if (config.tts == TtsProvider.SYSTEM) {
+                    playSystem(context, config, SpeechText.chunks(readable), onFirstAudio)
+                } else {
+                    val player = createOutput()
+                    output = player
+                    playChunks(config, secrets, SpeechText.chunks(readable), player, onFirstAudio)
+                    player.finish()
+                    withTimeout(180_000) { while (!player.drained()) delay(20) }
+                }
                 if (session == generation) stop()
             } catch (error: Exception) {
                 if (error is CancellationException && error !is kotlinx.coroutines.TimeoutCancellationException) throw error
