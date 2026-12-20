@@ -3,12 +3,15 @@ package io.github.mangi.eta.ui.markdown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.ui.components.EtaMonospace
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -19,6 +22,19 @@ internal enum class MarkdownTone { Answer, Thinking }
 internal val EditorialLineHeightStyle = LineHeightStyle(
     alignment = LineHeightStyle.Alignment.Center,
     trim = LineHeightStyle.Trim.None,
+)
+
+/**
+ * 聊天文字的轻微投影：壁纸作为背景时，正文/标题/代码在复杂图像上仍能读清。
+ *
+ * 深色主题下文字本身是浅色，黑色投影有效；浅色主题下文字是深色，这层投影几乎不可见，
+ * 不会干扰正常阅读。统一放在样式层，消息正文、富文本、代码块都自动继承。
+ */
+internal val ChatTextShadow = Shadow(
+    color = Color.Black,
+    offset = Offset(0f, 1f),
+    blurRadius = 3.dp,
+    alpha = 0.32f,
 )
 
 /**
@@ -113,6 +129,7 @@ internal fun rememberMarkdownStyle(tone: MarkdownTone): MarkdownStyle {
             letterSpacing = if (answer) 0.1.sp else 0.sp,
             color = textColor,
             lineHeightStyle = EditorialLineHeightStyle,
+            shadow = ChatTextShadow,
         )
         // 中文无衬线体下 SemiBold 与常规字重接近；标题与重点统一使用 Bold + 实墨色拉开层级。
         val headings = if (answer) {
@@ -175,6 +192,7 @@ internal fun rememberMarkdownStyle(tone: MarkdownTone): MarkdownStyle {
                 lineHeight = if (answer) 20.sp else 18.sp,
                 color = inlineCodeColor,
                 lineHeightStyle = EditorialLineHeightStyle,
+                shadow = ChatTextShadow,
             ),
             table = body.copy(
                 fontSize = if (answer) 14.sp else 13.sp,

@@ -100,6 +100,7 @@ import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardBorder
 import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardSurface
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
+import io.github.mangi.eta.ui.markdown.ChatTextShadow
 import io.github.mangi.eta.ui.markdown.MarkdownTone
 import io.github.mangi.eta.ui.markdown.StaticMarkdown
 import io.github.mangi.eta.ui.markdown.StreamingMarkdown
@@ -538,6 +539,7 @@ private fun UserMessageBubble(
                     style = MiuixTheme.textStyles.body1.copy(
                         lineHeight = 23.sp,
                         lineHeightStyle = EditorialLineHeightStyle,
+                        shadow = ChatTextShadow,
                     ),
                     color = MiuixTheme.colorScheme.onSurface,
                 )
@@ -1064,6 +1066,7 @@ private fun AgentMessageBlock(
                         style = MiuixTheme.textStyles.body1.copy(
                             lineHeight = 25.sp,
                             lineHeightStyle = EditorialLineHeightStyle,
+                            shadow = ChatTextShadow,
                         ),
                         color = MiuixTheme.colorScheme.onSurface,
                     )
