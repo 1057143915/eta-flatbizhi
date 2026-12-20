@@ -66,6 +66,9 @@ class EtaDatabaseMigrationTest {
                 EtaDatabase.MIGRATION_29_30,
                 EtaDatabase.MIGRATION_30_31,
                 EtaDatabase.MIGRATION_31_32,
+                EtaDatabase.MIGRATION_32_33,
+                EtaDatabase.MIGRATION_33_34,
+                EtaDatabase.MIGRATION_34_35,
             )
             .build()
         try {
@@ -128,9 +131,36 @@ class EtaDatabaseMigrationTest {
             assertEquals("off", conversations.first { it.id == "conv-1" }.reasoningEffort)
             assertEquals(null, conversations.first { it.id == "conv-1" }.modelId)
             assertEquals(false, conversations.first { it.id == "conv-1" }.isPinned)
+            assertEquals(null, conversations.first { it.id == "conv-1" }.projectId)
+
+            // 验证 v34 项目表与删除项目后仅解绑会话（保留历史对话）。
+            runBlocking(Dispatchers.IO) {
+                database.projectDao().upsert(
+                    ProjectEntity(
+                        id = "proj-1",
+                        name = "Eta 研发",
+                        instructions = "遵循仓库规范",
+                        workingDirKind = "workspace",
+                        workingDirPath = "eta",
+                        createdAt = 10L,
+                        updatedAt = 20L,
+                    ),
+                )
+                database.conversationDao().updateConversationProjects(listOf("conv-1"), "proj-1")
+                assertEquals("proj-1", database.conversationDao().conversationProjectId("conv-1"))
+                database.projectDao().deleteAndDetach("proj-1")
+                assertEquals(null, database.projectDao().projectById("proj-1"))
+                assertEquals(null, database.conversationDao().conversationProjectId("conv-1"))
+                assertEquals("conv-1", database.conversationDao().conversation("conv-1")?.id)
+            }
             assertEquals("default", conversations.first { it.id == "conv-enabled" }.reasoningEffort)
             assertEquals(null, runBlocking(Dispatchers.IO) { database.conversationDao().state() })
             assertEquals(listOf("built-in", "manual"), provider.models.map { it.modelId })
+            assertEquals(listOf<Int?>(null, null), provider.models.map { it.maxOutputTokens })
+            assertEquals(listOf<Int?>(null, null), provider.models.map { it.maxOutputTokensOverride })
+            assertEquals(listOf<String?>(null, null), provider.models.map { it.reasoningField })
+            assertEquals(listOf<String?>(null, null), provider.models.map { it.apiProtocolOverride })
+            assertEquals(listOf<String?>(null, null), provider.models.map { it.baseUrlOverride })
             assertEquals(false, provider.hostedWebSearchEnabled)
             assertEquals(ProviderAuthModes.API_KEY, provider.authMode)
             assertEquals("fixture-existing-api-key", provider.apiKey)
@@ -167,6 +197,38 @@ class EtaDatabaseMigrationTest {
                 listOf(ModelSource.CATALOG, ModelSource.MANUAL),
                 provider.models.map { it.source },
             )
+            runBlocking(Dispatchers.IO) {
+                val entry = TokenUsageEntity(
+                    entryKey = "conv-1:message-migrate",
+                    conversationId = "conv-1",
+                    conversationTitle = "保留的对话",
+                    messageId = "message-migrate",
+                    providerId = "prov-1",
+                    providerName = "OpenAI",
+                    modelId = "gpt-5",
+                    modelName = "GPT-5",
+                    requestKind = "chat",
+                    inputTokens = 120,
+                    outputTokens = 45,
+                    reasoningTokens = 10,
+                    cachedTokens = 30,
+                    cacheWriteTokens = 0,
+                    contextTokens = 165,
+                    stepCount = 1,
+                    llmMs = 800L,
+                    toolMs = 0L,
+                    ttftMs = 200L,
+                    ttftSteps = 1,
+                    decodeMs = 500L,
+                    decodeTokens = 45,
+                    timestampMs = 1_700_000_000_000L,
+                    dayKey = "2023-11-14",
+                )
+                assertEquals(true, database.tokenUsageDao().insertIgnore(entry) > 0L)
+                assertEquals(-1L, database.tokenUsageDao().insertIgnore(entry))
+                assertEquals(1, database.tokenUsageDao().count())
+                assertEquals(listOf(entry.copy(id = 1L)), database.tokenUsageDao().allEntries())
+            }
         } finally {
             database.close()
             context.deleteDatabase(databaseName)

@@ -1,21 +1,32 @@
 package io.github.mangi.eta.agent.subagent
 
+import com.sun.net.httpserver.HttpServer
+import io.github.mangi.eta.agent.memory.AgentMemoryContext
 import io.github.mangi.eta.agent.model.AgentLoop
+import io.github.mangi.eta.agent.model.AgentMessage
+import io.github.mangi.eta.agent.model.AgentToolDefinition
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.AgentProviderClient
-import io.github.mangi.eta.agent.model.catalog.AgentToolCatalog
-import io.github.mangi.eta.agent.model.format.AgentTraceFormatter
+import io.github.mangi.eta.agent.model.provider.AssistantStopReason
 import io.github.mangi.eta.agent.model.provider.EndpointKind
 import io.github.mangi.eta.agent.model.provider.ProviderCapabilities
 import io.github.mangi.eta.agent.model.provider.ProviderEvent
 import io.github.mangi.eta.agent.model.provider.ProviderRequest
 import io.github.mangi.eta.agent.model.provider.ProviderResponse
+import io.github.mangi.eta.agent.model.catalog.AgentToolCatalog
+import io.github.mangi.eta.agent.model.format.AgentTraceFormatter
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
+import io.github.mangi.eta.agent.skill.SkillContext
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
+import io.github.mangi.eta.data.model.OpenAiEndpointMode
+import io.github.mangi.eta.data.model.ProviderTypes
+import java.net.InetSocketAddress
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -129,12 +140,7 @@ class SubagentTest {
             override val id: String = "fake-provider"
             override val capabilities = ProviderCapabilities(
                 endpoint = EndpointKind.CHAT_COMPLETIONS,
-                streamingText = true,
-                streamingToolCalls = true,
-                imageInput = false,
                 toolResultImages = false,
-                strictTools = false,
-                parallelToolCalls = true,
             )
             private var callCount = 0
             override fun complete(
@@ -144,62 +150,45 @@ class SubagentTest {
             ): ProviderResponse {
                 callCount += 1
                 if (callCount == 1) {
-                    val toolCalls = JSONArray()
-                        .put(
-                            JSONObject()
-                                .put("id", "call_1")
-                                .put("type", "function")
-                                .put(
-                                    "function",
-                                    JSONObject()
-                                        .put("name", "subagent")
-                                        .put(
-                                            "arguments",
-                                            JSONObject()
-                                                .put("subagent_type", "explore")
-                                                .put("description", "检索日历")
-                                                .put("prompt", "查找本周日历")
-                                                .toString(),
-                                        ),
-                                ),
-                        )
-                        .put(
-                            JSONObject()
-                                .put("id", "call_2")
-                                .put("type", "function")
-                                .put(
-                                    "function",
-                                    JSONObject()
-                                        .put("name", "subagent")
-                                        .put(
-                                            "arguments",
-                                            JSONObject()
-                                                .put("subagent_type", "coder")
-                                                .put("description", "检查日志")
-                                                .put("prompt", "分析错误日志")
-                                                .toString(),
-                                        ),
-                                ),
-                        )
+                    val toolCalls = listOf(
+                        AgentModelClient.ToolCall(
+                            id = "call_1",
+                            name = "subagent",
+                            argumentsJson = JSONObject()
+                                .put("subagent_type", "explore")
+                                .put("description", "检索日历")
+                                .put("prompt", "查找本周日历")
+                                .toString(),
+                        ),
+                        AgentModelClient.ToolCall(
+                            id = "call_2",
+                            name = "subagent",
+                            argumentsJson = JSONObject()
+                                .put("subagent_type", "coder")
+                                .put("description", "检查日志")
+                                .put("prompt", "分析错误日志")
+                                .toString(),
+                        ),
+                    )
                     return ProviderResponse(
-                        assistantMessage = JSONObject()
-                            .put("role", "assistant")
-                            .put("content", "")
-                            .put("finish_reason", "tool_calls")
-                            .put("tool_calls", toolCalls),
+                        assistantMessage = AgentMessage.assistant(
+                            toolCalls = toolCalls,
+                            stopReason = AssistantStopReason.TOOL_USE,
+                            rawStopReason = "tool_calls",
+                        ),
                     )
                 }
                 return ProviderResponse(
-                    assistantMessage = JSONObject()
-                        .put("role", "assistant")
-                        .put("content", "汇总完成")
-                        .put("finish_reason", "stop"),
+                    assistantMessage = AgentMessage.assistant(
+                        content = "汇总完成",
+                        rawStopReason = "stop",
+                    ),
                 )
             }
         }
 
-        val tools = JSONArray().put(AgentSubagentToolCatalog.schema())
-        val messages = JSONArray().put(JSONObject().put("role", "user").put("content", "开始"))
+        val tools = AgentToolDefinition.fromJsonArray(JSONArray().put(AgentSubagentToolCatalog.schema()))
+        val messages = mutableListOf<AgentMessage>(AgentMessage.userText("开始"))
         val loop = AgentLoop(
             config = AgentModelClient.ModelConfig(
                 baseUrl = "https://example.com/v1",
@@ -241,10 +230,8 @@ class SubagentTest {
 
         val result = loop.run()
         assertEquals("汇总完成", result.content)
-        val toolMessages = (0 until messages.length())
-            .map { messages.getJSONObject(it) }
-            .filter { it.optString("role") == "tool" }
-        assertEquals(listOf("call_1", "call_2"), toolMessages.map { it.optString("tool_call_id") })
+        val toolMessages = messages.filterIsInstance<AgentMessage.ToolResult>()
+        assertEquals(listOf("call_1", "call_2"), toolMessages.map { it.toolCallId })
 
         val finishedEvents = events.filterIsInstance<AgentEvent.ToolFinished>()
         assertEquals(2, finishedEvents.size)
@@ -524,6 +511,129 @@ class SubagentTest {
             }
         }
         return false
+    }
+
+    @Test
+    fun consolidatedToolsAreNarrowedForExploreAndMappedForLegacyAllowlists() {
+        val fullCatalog = AgentToolCatalog.build(
+            terminalTools = true,
+            browserTools = true,
+            deviceDirectTools = true,
+            deviceSensitiveReadTools = true,
+            deviceSensitiveActionTools = true,
+            memoryTools = true,
+            capabilities = AgentToolCapabilities(rootAvailable = true, lsposedAvailable = true),
+        )
+
+        val exploreFiltered = SubagentProfile.EXPLORE.filterTools(fullCatalog)
+        val exploreNames = exploreFiltered.toolNames()
+        assertFalse("device_control" in exploreNames)
+        assertTrue("calendar" in exploreNames)
+        assertTrue("alarm" in exploreNames)
+        assertTrue("note" in exploreNames)
+        assertTrue(SubagentProfile.EXPLORE.isToolAllowed("calendar", """{"action":"search","query":"周会"}"""))
+        assertFalse(SubagentProfile.EXPLORE.isToolAllowed("calendar", """{"action":"create","title":"周会"}"""))
+        assertFalse(SubagentProfile.EXPLORE.isToolAllowed("device_control", """{"action":"volume","stream":"media","percent":50}"""))
+
+        val legacyScoped = SubagentProfile.resolve(
+            name = "legacy-scoped",
+            catalog = emptyList(),
+            customRole = "仅允许查日程和账单",
+            customTools = listOf("search_calendar_events", "summarize_bills"),
+        )
+        val legacyFiltered = legacyScoped.filterTools(fullCatalog)
+        assertTrue("calendar" in legacyFiltered.toolNames())
+        assertTrue("summarize_bills" in legacyFiltered.toolNames())
+        assertFalse("note" in legacyFiltered.toolNames())
+        assertTrue(legacyScoped.isToolAllowed("calendar", """{"action":"search","query":"差旅"}"""))
+        assertFalse(legacyScoped.isToolAllowed("calendar", """{"action":"create","title":"差旅"}"""))
+
+        val personalOnly = SubagentProfile.resolve(
+            name = "personal-only",
+            catalog = emptyList(),
+            customRole = "仅允许个人数据只读",
+            customTools = listOf("personal_data"),
+        )
+        assertTrue(personalOnly.isToolAllowed("personal_search", """{"source":"bills"}"""))
+        assertTrue(personalOnly.isToolAllowed("calendar", """{"action":"read","event_id":"1"}"""))
+        assertFalse(personalOnly.isToolAllowed("calendar", """{"action":"delete","event_id":"1"}"""))
+        assertFalse(personalOnly.isToolAllowed("device_control", """{"action":"volume","stream":"media","percent":20}"""))
+    }
+
+    @Test
+    fun subagentRetriesTransientStreamServiceUnavailableErrorAndReportsRetryProgress() {
+        val scopeKey = "test-retry-${System.nanoTime()}"
+        val attempts = AtomicInteger(0)
+        val progressActions = Collections.synchronizedList(mutableListOf<String>())
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/v1/chat/completions") { exchange ->
+                exchange.requestBody.use { it.readBytes() }
+                val sse = if (attempts.incrementAndGet() == 1) {
+                    "data: ${JSONObject().put("error", JSONObject().put("type", "service_unavailable_error").put("message", "upstream temporarily overloaded"))}\n\n"
+                } else {
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"重试后完成检索\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+                }
+                val bytes = sse.toByteArray()
+                exchange.responseHeaders.set("Content-Type", "text/event-stream; charset=utf-8")
+                exchange.sendResponseHeaders(200, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            }
+            start()
+        }
+        try {
+            val baseUrl = "http://127.0.0.1:${server.address.port}/v1"
+            val executor = SubagentExecutor(
+                conversationKey = scopeKey,
+                parentController = AgentRunController(),
+                configProvider = {
+                    AgentModelClient.ModelConfig(
+                        providerType = ProviderTypes.OPENAI_COMPATIBLE,
+                        baseUrl = baseUrl,
+                        apiKey = "test-key",
+                        model = "test-model",
+                        modelDisplayName = "Test Model",
+                        systemPrompt = "",
+                        openAiEndpointMode = OpenAiEndpointMode.CHAT_COMPLETIONS,
+                    )
+                },
+                capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
+                baseToolExecutor = AgentModelClient.ToolExecutor { error("unused") },
+                skillContext = SkillContext.EMPTY,
+                memoryContext = AgentMemoryContext.DISABLED,
+                mcpTools = JSONArray(),
+                executionContext = null,
+                onProgress = { progress ->
+                    SubagentActivitySnapshot.decode(progress.snapshotJson)?.let { snap ->
+                        progressActions += snap.currentAction
+                    }
+                },
+            )
+
+            val result = executor.execute(
+                parentRound = 1,
+                toolCall = AgentModelClient.ToolCall(
+                    id = "call_retry",
+                    name = "subagent",
+                    argumentsJson = JSONObject()
+                        .put("subagent_type", SubagentProfile.TYPE_EXPLORE)
+                        .put("description", "验证过载重试")
+                        .put("prompt", "执行检索任务")
+                        .toString(),
+                ),
+            )
+
+            val json = JSONObject(result.content)
+            assertTrue("Expected ok result, got: ${result.content}", json.getBoolean("ok"))
+            assertEquals("重试后完成检索", json.getString("summary"))
+            assertEquals(2, attempts.get())
+            assertTrue(
+                "Expected retry progress action, got: $progressActions",
+                progressActions.any { it.contains("1/8") },
+            )
+        } finally {
+            server.stop(0)
+            SubagentSessionStore.clearConversation(scopeKey)
+        }
     }
 
     private fun JSONArray.toolNames(): Set<String> =

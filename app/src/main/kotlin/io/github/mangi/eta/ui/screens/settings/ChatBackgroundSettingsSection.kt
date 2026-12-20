@@ -52,7 +52,9 @@ import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.ChatBackgroundSettings
 import io.github.mangi.eta.data.model.ChatBackgroundType
+import io.github.mangi.eta.data.model.ChatChromeStyle
 import io.github.mangi.eta.data.model.ChatMessageSurfaceStyle
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.chat.shell.ChatBackgroundLayer
 import io.github.mangi.eta.ui.components.chat.shell.ChatBackgroundPreset
 import io.github.mangi.eta.ui.components.chat.shell.ChatBackgroundPresets
@@ -64,6 +66,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardBorder
 import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardSurface
+import io.github.mangi.eta.ui.components.chat.shell.resolveFlatChromeBorderBrush
+import io.github.mangi.eta.ui.components.chat.shell.resolveFlatChromeFillAlpha
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Card
@@ -193,23 +197,83 @@ private fun BackgroundPreview(
     isDark: Boolean,
 ) {
     val previewShape = RoundedCornerShape(16.dp)
+    val palette = rememberFlatChatPalette()
+    val chromeStyle = LocalAppearanceSettings.current.chatChromeStyle
     val cardSurface = resolveChatMessageCardSurface(settings, isDark)
     val cardBorder = resolveChatMessageCardBorder(settings, isDark)
     val fallbackSurface = if (isDark) Color(0xFF26272B) else Color(0xFFFFFFFF)
+    val hasCustomBg = settings.type != ChatBackgroundType.NONE
+    val previewButtonFill = if (hasCustomBg) {
+        val alpha = if (chromeStyle == ChatChromeStyle.LIQUID_GLASS) {
+            if (isDark) 0.42f else 0.50f
+        } else {
+            resolveFlatChromeFillAlpha(settings, isDark)
+        }
+        palette.surfaceElevated.copy(alpha = alpha)
+    } else {
+        palette.surfaceElevated
+    }
+    val previewButtonBorder = resolveFlatChromeBorderBrush(palette, hasCustomBg)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(156.dp)
+            .height(168.dp)
             .clip(previewShape)
             .border(0.5.dp, if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f), previewShape),
     ) {
         ChatBackgroundLayer(settings = settings, modifier = Modifier.fillMaxSize())
 
+        // 微缩浮层顶栏示意：直观展示按钮轻透度及标题与壁纸的融合效果
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(previewButtonFill, CircleShape)
+                    .border(0.6.dp, previewButtonBorder, CircleShape),
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(9.dp))
+                    .then(
+                        if (chromeStyle == ChatChromeStyle.LIQUID_GLASS && hasCustomBg) {
+                            Modifier
+                                .background(previewButtonFill, RoundedCornerShape(9.dp))
+                                .border(0.6.dp, previewButtonBorder, RoundedCornerShape(9.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 48.dp, height = 5.dp)
+                        .clip(CircleShape)
+                        .background(palette.textPrimary.copy(alpha = 0.55f)),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(previewButtonFill, CircleShape)
+                    .border(0.6.dp, previewButtonBorder, CircleShape),
+            )
+        }
+
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = 12.dp, end = 12.dp),
+                .padding(top = 34.dp, end = 12.dp),
         ) {
             Text(
                 text = stringResource(R.string.chat_bg_preview_user),

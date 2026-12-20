@@ -24,12 +24,45 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.mangi.eta.data.model.ChatBackgroundSettings
 import io.github.mangi.eta.data.model.ChatBackgroundType
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 
+internal fun resolveFlatChromeFillAlpha(
+    chatBg: ChatBackgroundSettings,
+    isDark: Boolean,
+): Float {
+    if (chatBg.type == ChatBackgroundType.NONE) return 1f
+    val factor = if (isDark) 0.72f else 0.78f
+    return (chatBg.cardAlpha * factor).coerceIn(0.46f, 0.76f)
+}
+
+internal fun resolveFlatInputFillAlpha(
+    chatBg: ChatBackgroundSettings,
+    isDark: Boolean,
+): Float {
+    if (chatBg.type == ChatBackgroundType.NONE) return 1f
+    val factor = if (isDark) 0.84f else 0.88f
+    return (chatBg.cardAlpha * factor).coerceIn(0.62f, 0.86f)
+}
+
+internal fun resolveFlatChromeBorderBrush(
+    palette: FlatChatPalette,
+    hasCustomBg: Boolean,
+): Brush {
+    if (!hasCustomBg) {
+        return Brush.verticalGradient(listOf(palette.borderSubtle, palette.borderSubtle))
+    }
+    return Brush.verticalGradient(
+        0f to Color.White.copy(alpha = if (palette.isDark) 0.24f else 0.78f),
+        0.5f to Color.White.copy(alpha = if (palette.isDark) 0.08f else 0.24f),
+        1f to if (palette.isDark) Color.White.copy(alpha = 0.04f) else Color.Black.copy(alpha = 0.07f),
+    )
+}
+
 /**
- * 极简扁平圆形操作钮：纯色底 + 轻柔弥散阴影 + 0.5dp 淡描边，
- * 不依赖毛玻璃离屏采样，用于顶栏左右按钮与悬浮回底钮。
+ * 极简扁平圆形操作钮：无壁纸时纯色底 + 轻柔弥散阴影；启用聊天壁纸且开启自适应时
+ * 自动切换为联动壁纸透明度的轻透底色 + 顶部高光渐变描边，去掉“白贴纸”突兀感。
  */
 @Composable
 internal fun FlatCircleIconButton(
@@ -37,28 +70,52 @@ internal fun FlatCircleIconButton(
     modifier: Modifier = Modifier,
     size: Dp = 40.dp,
     enabled: Boolean = true,
+    adaptToChatBackground: Boolean = false,
     contentDescription: String? = null,
     palette: FlatChatPalette = rememberFlatChatPalette(),
     content: @Composable BoxScope.() -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val chatBg = LocalAppearanceSettings.current.chatBackground
+    val useAdaptiveSurface = adaptToChatBackground && chatBg.type != ChatBackgroundType.NONE
+    val fillColor = if (useAdaptiveSurface) {
+        palette.surfaceElevated.copy(alpha = resolveFlatChromeFillAlpha(chatBg, palette.isDark))
+    } else {
+        palette.surfaceElevated
+    }
+    val elevation = when {
+        useAdaptiveSurface && palette.isDark -> 1.dp
+        useAdaptiveSurface -> 1.5.dp
+        palette.isDark -> 2.dp
+        else -> 4.dp
+    }
+    val shadowColor = if (useAdaptiveSurface) {
+        palette.shadowColor.copy(alpha = palette.shadowColor.alpha * 0.5f)
+    } else {
+        palette.shadowColor
+    }
     val semanticsModifier = if (contentDescription != null) {
         Modifier.semantics { this.contentDescription = contentDescription }
     } else {
         Modifier
     }
+    val borderModifier = if (useAdaptiveSurface) {
+        Modifier.border(0.75.dp, resolveFlatChromeBorderBrush(palette, hasCustomBg = true), CircleShape)
+    } else {
+        Modifier.border(0.5.dp, palette.borderSubtle, CircleShape)
+    }
     Box(
         modifier = modifier
             .size(size)
             .shadow(
-                elevation = if (palette.isDark) 2.dp else 4.dp,
+                elevation = elevation,
                 shape = CircleShape,
-                ambientColor = palette.shadowColor,
-                spotColor = palette.shadowColor,
+                ambientColor = shadowColor,
+                spotColor = shadowColor,
             )
             .clip(CircleShape)
-            .background(palette.surfaceElevated, CircleShape)
-            .border(0.5.dp, palette.borderSubtle, CircleShape)
+            .background(fillColor, CircleShape)
+            .then(borderModifier)
             .then(semanticsModifier)
             .clickable(
                 interactionSource = interactionSource,
@@ -89,7 +146,8 @@ internal fun FlatTopBarContainer(
             val topTint = if (palette.isDark) Color.Black else Color(0xFFF8F9FC)
             Modifier.background(
                 Brush.verticalGradient(
-                    0f to topTint.copy(alpha = 0.36f),
+                    0f to topTint.copy(alpha = if (palette.isDark) 0.48f else 0.42f),
+                    0.55f to topTint.copy(alpha = if (palette.isDark) 0.20f else 0.16f),
                     1f to Color.Transparent,
                 ),
             )
@@ -104,25 +162,50 @@ internal fun FlatTopBarContainer(
 }
 
 /**
- * 极简扁平悬浮输入胶囊容器修饰符：大圆角（26dp）+ 轻阴影 + 细描边。
+ * 极简扁平悬浮输入胶囊容器修饰符：大圆角（26dp）+ 轻阴影 + 细描边；
+ * 启用自定义背景时自动切换半透自适应材质与高光描边。
  */
 internal fun Modifier.flatInputContainer(
     palette: FlatChatPalette,
     borderColor: Color = palette.borderSubtle,
     borderWidth: Dp = 0.75.dp,
     cornerRadius: Dp = 26.dp,
+    chatBackground: ChatBackgroundSettings = ChatBackgroundSettings(),
+    useHighlightBorder: Boolean = false,
 ): Modifier {
     val shape = RoundedCornerShape(cornerRadius)
+    val hasCustomBg = chatBackground.type != ChatBackgroundType.NONE
+    val fillColor = if (hasCustomBg) {
+        palette.surfaceElevated.copy(alpha = resolveFlatInputFillAlpha(chatBackground, palette.isDark))
+    } else {
+        palette.surfaceElevated
+    }
+    val elevation = when {
+        hasCustomBg && palette.isDark -> 1.5.dp
+        hasCustomBg -> 2.5.dp
+        palette.isDark -> 3.dp
+        else -> 6.dp
+    }
+    val shadowColor = if (hasCustomBg) {
+        palette.shadowColor.copy(alpha = palette.shadowColor.alpha * 0.5f)
+    } else {
+        palette.shadowColor
+    }
+    val borderModifier = if (hasCustomBg && useHighlightBorder) {
+        Modifier.border(borderWidth, resolveFlatChromeBorderBrush(palette, hasCustomBg = true), shape)
+    } else {
+        Modifier.border(borderWidth, borderColor, shape)
+    }
     return this
         .shadow(
-            elevation = if (palette.isDark) 3.dp else 6.dp,
+            elevation = elevation,
             shape = shape,
-            ambientColor = palette.shadowColor,
-            spotColor = palette.shadowColor,
+            ambientColor = shadowColor,
+            spotColor = shadowColor,
         )
         .clip(shape)
-        .background(palette.surfaceElevated, shape)
-        .border(borderWidth, borderColor, shape)
+        .background(fillColor, shape)
+        .then(borderModifier)
 }
 
 /**
@@ -139,6 +222,7 @@ internal fun FlatScrollToBottomButton(
     FlatCircleIconButton(
         onClick = onClick,
         size = 40.dp,
+        adaptToChatBackground = true,
         contentDescription = contentDescription,
         palette = palette,
         modifier = modifier,

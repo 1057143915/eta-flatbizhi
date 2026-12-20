@@ -6,4 +6,16 @@
     <cache-path
         name="shared_images"
         path="shared_images/" />
+    <files-path
+        name="crash_reports"
+        path="crash_reports/" />
+    <cache-path
+        name="diagnostics"
+        path="diagnostics/" />
+    <cache-path
+        name="shared_videos"
+        path="shared_videos/" />
+    <external-path
+        name="external_storage"
+        path="." />
 </paths>

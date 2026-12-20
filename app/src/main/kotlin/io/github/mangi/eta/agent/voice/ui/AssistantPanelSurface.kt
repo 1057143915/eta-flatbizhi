@@ -69,10 +69,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.getValue
+import io.github.mangi.eta.data.model.ChatChromeStyle
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 
 @Immutable
 internal data class EtaVoicePanelColors(
     val dark: Boolean,
+    val liquidGlass: Boolean = false,
     val accent: Color,
     val onAccent: Color,
     val error: Color,
@@ -93,60 +96,121 @@ internal data class EtaVoicePanelColors(
     val textBottomCushion: Color,
 )
 
+internal fun resolveEtaVoicePanelColors(
+    dark: Boolean,
+    accent: Color,
+    destructive: Color,
+    liquidGlass: Boolean,
+): EtaVoicePanelColors = when {
+    dark && liquidGlass -> EtaVoicePanelColors(
+        dark = true,
+        liquidGlass = true,
+        accent = accent,
+        onAccent = Color.White,
+        error = destructive,
+        content = Color(0xD414171F),
+        input = Color(0xBA1A1E28),
+        focusedInput = Color(0xD6222734),
+        chipBackground = Color(0xB81A1E28),
+        controlSurface = Color(0x26FFFFFF),
+        inputPrimary = Color(0xF2FFFFFF),
+        inputSecondary = Color(0xB8FFFFFF),
+        inputTertiary = Color(0x5CFFFFFF),
+        tertiary = Color(0x36FFFFFF),
+        panelSpecular = Color(0x52FFFFFF),
+        chipStroke = Color(0x40FFFFFF),
+        idleScrim = Color(0x12000000),
+        sheetScrim = Color(0x40000000),
+        voiceBottomCushion = Color(0xA4060810),
+        textBottomCushion = Color(0x4D0B0E16),
+    )
+
+    dark -> EtaVoicePanelColors(
+        dark = true,
+        liquidGlass = false,
+        accent = accent,
+        onAccent = Color.White,
+        error = destructive,
+        // 回复面板底色保持完全不透明，确保向下连续覆盖导航栏区域时不透出桌面残影。
+        content = Color(0xFF16181D),
+        input = Color(0xF21E222B),
+        focusedInput = Color(0xFA262B36),
+        chipBackground = Color(0xF01C2029),
+        controlSurface = Color(0x1EFFFFFF),
+        inputPrimary = Color(0xF2FFFFFF),
+        inputSecondary = Color(0xB8FFFFFF),
+        inputTertiary = Color(0x5CFFFFFF),
+        tertiary = Color(0x36FFFFFF),
+        panelSpecular = Color(0x30FFFFFF),
+        chipStroke = Color(0x24FFFFFF),
+        idleScrim = Color(0x18000000),
+        sheetScrim = Color(0x59000000),
+        voiceBottomCushion = Color(0xB4060810),
+        textBottomCushion = Color(0x7A0C0F16),
+    )
+
+    liquidGlass -> EtaVoicePanelColors(
+        dark = false,
+        liquidGlass = true,
+        accent = accent,
+        onAccent = Color.White,
+        error = destructive,
+        content = Color(0xDCFAFBFD),
+        input = Color(0xCCFFFFFF),
+        focusedInput = Color(0xE8FFFFFF),
+        chipBackground = Color(0xC7FFFFFF),
+        controlSurface = Color(0x1411141A),
+        inputPrimary = Color(0xEB11141A),
+        inputSecondary = Color(0xA611141A),
+        inputTertiary = Color(0x5411141A),
+        tertiary = Color(0x2411141A),
+        panelSpecular = Color(0xF5FFFFFF),
+        chipStroke = Color(0xB8FFFFFF),
+        idleScrim = Color(0x08000000),
+        sheetScrim = Color(0x24000000),
+        voiceBottomCushion = Color(0x88080B14),
+        textBottomCushion = Color(0x45EEF2F8),
+    )
+
+    else -> EtaVoicePanelColors(
+        dark = false,
+        liquidGlass = false,
+        accent = accent,
+        onAccent = Color.White,
+        error = destructive,
+        content = Color(0xFFFAFBFD),
+        // 柔和瓷白略带通透感，配合逆裁剪阴影在深色壁纸上不过曝、浅色背景上层次分明。
+        input = Color(0xF4FFFFFF),
+        focusedInput = Color(0xFCFFFFFF),
+        chipBackground = Color(0xF2FFFFFF),
+        controlSurface = Color(0x1011141A),
+        inputPrimary = Color(0xEB11141A),
+        inputSecondary = Color(0xA611141A),
+        inputTertiary = Color(0x5411141A),
+        tertiary = Color(0x2411141A),
+        panelSpecular = Color(0xF0FFFFFF),
+        chipStroke = Color(0x16000000),
+        idleScrim = Color(0x0A000000),
+        sheetScrim = Color(0x30000000),
+        // 语音态底部以渐进暗调柔化桌面 Dock 高饱和图标，让底部流光与悬浮胶囊干净浮现。
+        voiceBottomCushion = Color(0x94080B14),
+        textBottomCushion = Color(0x74F2F5FA),
+    )
+}
+
 @Composable
 internal fun rememberEtaVoicePanelColors(): EtaVoicePanelColors {
     val dark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val accent = MiuixTheme.colorScheme.primary
     val destructive = MiuixTheme.colorScheme.error
-    return remember(dark, accent, destructive) {
-        if (dark) {
-            EtaVoicePanelColors(
-                dark = true,
-                accent = accent,
-                onAccent = Color.White,
-                error = destructive,
-                // 回复面板底色保持完全不透明，确保向下连续覆盖导航栏区域时不透出桌面残影。
-                content = Color(0xFF17191E),
-                input = Color(0xF023262E),
-                focusedInput = Color(0xFA2B2F39),
-                chipBackground = Color(0xEB22252D),
-                controlSurface = Color(0x1CFFFFFF),
-                inputPrimary = Color(0xF2FFFFFF),
-                inputSecondary = Color(0xB8FFFFFF),
-                inputTertiary = Color(0x5CFFFFFF),
-                tertiary = Color(0x36FFFFFF),
-                panelSpecular = Color(0x29FFFFFF),
-                chipStroke = Color(0x1EFFFFFF),
-                idleScrim = Color(0x18000000),
-                sheetScrim = Color(0x59000000),
-                voiceBottomCushion = Color(0xBA060810),
-                textBottomCushion = Color(0x880D1017),
-            )
-        } else {
-            EtaVoicePanelColors(
-                dark = false,
-                accent = accent,
-                onAccent = Color.White,
-                error = destructive,
-                content = Color(0xFFF7F8FA),
-                // 柔和瓷白略带通透感，配合逆裁剪阴影在深色壁纸上不过曝、浅色背景上层次分明。
-                input = Color(0xF2FAFAFC),
-                focusedInput = Color(0xFCFFFFFF),
-                chipBackground = Color(0xEEFAFAFC),
-                controlSurface = Color(0x0F11141A),
-                inputPrimary = Color(0xEB11141A),
-                inputSecondary = Color(0xA611141A),
-                inputTertiary = Color(0x5411141A),
-                tertiary = Color(0x2411141A),
-                panelSpecular = Color(0xEBFFFFFF),
-                chipStroke = Color(0x12000000),
-                idleScrim = Color(0x0A000000),
-                sheetScrim = Color(0x30000000),
-                // 语音态底部以渐进暗调柔化桌面 Dock 高饱和图标，让底部流光与悬浮胶囊干净浮现。
-                voiceBottomCushion = Color(0x98080B14),
-                textBottomCushion = Color(0x7CF3F5F9),
-            )
-        }
+    val liquidGlass = LocalAppearanceSettings.current.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS
+    return remember(dark, accent, destructive, liquidGlass) {
+        resolveEtaVoicePanelColors(
+            dark = dark,
+            accent = accent,
+            destructive = destructive,
+            liquidGlass = liquidGlass,
+        )
     }
 }
 
@@ -418,6 +482,7 @@ internal fun Modifier.assistantCapsule(
     surfaceColor: Color,
     strokeColor: Color,
     dark: Boolean,
+    liquidGlass: Boolean = false,
     elevation: AssistantCapsuleElevation = AssistantCapsuleElevation.Composer,
     highlightProgress: Float = 0f,
     highlightColor: Color = Color.Unspecified,
@@ -427,14 +492,34 @@ internal fun Modifier.assistantCapsule(
 ): Modifier {
     val shadow = when (elevation) {
         AssistantCapsuleElevation.Composer -> Shadow(
-            radius = if (dark) 12.dp else 20.dp,
+            radius = when {
+                liquidGlass && dark -> 10.dp
+                liquidGlass -> 16.dp
+                dark -> 12.dp
+                else -> 20.dp
+            },
             color = Color.Black,
-            alpha = if (dark) 0.36f else 0.13f,
+            alpha = when {
+                liquidGlass && dark -> 0.30f
+                liquidGlass -> 0.11f
+                dark -> 0.36f
+                else -> 0.13f
+            },
         )
         AssistantCapsuleElevation.Chip -> Shadow(
-            radius = if (dark) 8.dp else 14.dp,
+            radius = when {
+                liquidGlass && dark -> 7.dp
+                liquidGlass -> 12.dp
+                dark -> 8.dp
+                else -> 14.dp
+            },
             color = Color.Black,
-            alpha = if (dark) 0.28f else 0.10f,
+            alpha = when {
+                liquidGlass && dark -> 0.22f
+                liquidGlass -> 0.09f
+                dark -> 0.28f
+                else -> 0.10f
+            },
         )
         AssistantCapsuleElevation.InlineControl -> null
     }
@@ -458,8 +543,29 @@ internal fun Modifier.assistantCapsule(
             }
             val outline = CircleShape.createOutline(size, layoutDirection, this)
             drawOutline(outline, surfaceColor)
+            if (liquidGlass) {
+                val sheenBrush = Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = if (dark) 0.14f else 0.34f),
+                    0.55f to Color.Transparent,
+                    1f to Color.Transparent,
+                    startY = 0f,
+                    endY = size.height.coerceAtLeast(1f),
+                )
+                drawOutline(outline, sheenBrush)
+            }
             if (strokeColor.alpha > 0f) {
-                drawOutline(outline, strokeColor, style = Stroke(width = 0.75.dp.toPx()))
+                if (liquidGlass) {
+                    val specularBorder = Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = if (dark) 0.34f else 0.90f),
+                        0.5f to Color.White.copy(alpha = if (dark) 0.12f else 0.38f),
+                        1f to if (dark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.08f),
+                        startY = 0f,
+                        endY = size.height.coerceAtLeast(1f),
+                    )
+                    drawOutline(outline, specularBorder, style = Stroke(width = 0.85.dp.toPx()))
+                } else {
+                    drawOutline(outline, strokeColor, style = Stroke(width = 0.75.dp.toPx()))
+                }
             }
             if (highlightProgress > 0.01f && highlightColor != Color.Unspecified) {
                 drawOutline(

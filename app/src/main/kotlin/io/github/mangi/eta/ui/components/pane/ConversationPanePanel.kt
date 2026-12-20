@@ -1,9 +1,13 @@
 package io.github.mangi.eta.ui.components.pane
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,9 +34,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DriveFileMove
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -41,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -62,12 +80,14 @@ import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.model.ConversationPaneUiState
 import io.github.mangi.eta.ui.model.ConversationSummaryUi
+import io.github.mangi.eta.ui.model.ProjectSummaryUi
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
@@ -93,6 +113,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import io.github.mangi.eta.ui.components.CharacterAvatar
+import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
 import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
@@ -119,6 +140,7 @@ internal fun ConversationPanePanel(
     isRevealed: Boolean,
     activeModelLabel: String?,
     hasPermissionAttention: Boolean,
+    hasUpdateAttention: Boolean = false,
     onSearchChange: (String) -> Unit,
     onNewConversation: () -> Unit,
     onConversationSelected: (String) -> Unit,
@@ -126,6 +148,14 @@ internal fun ConversationPanePanel(
     onConversationRename: (ConversationSummaryUi) -> Unit,
     onConversationExport: (ConversationSummaryUi) -> Unit,
     onConversationDelete: (ConversationSummaryUi) -> Unit,
+    onConversationsBatchDelete: (List<String>) -> Unit = {},
+    onCreateProject: () -> Unit = {},
+    onProjectNewConversation: (String) -> Unit = {},
+    onProjectEdit: (String) -> Unit = {},
+    onProjectDelete: (String) -> Unit = {},
+    onConversationMoveToProject: (ConversationSummaryUi) -> Unit = {},
+    onConversationRemoveFromProject: (ConversationSummaryUi) -> Unit = {},
+    onConversationsMoveToProject: (List<ConversationSummaryUi>, () -> Unit) -> Unit = { _, _ -> },
     onOpenSettings: () -> Unit,
     onOpenModelProviders: () -> Unit,
     onOpenTools: () -> Unit,
@@ -140,11 +170,63 @@ internal fun ConversationPanePanel(
     val flatPalette = rememberFlatChatPalette()
     val query = state.searchQuery.trim()
     val isSearching = query.isNotBlank()
-    val groups = remember(state.conversations) { state.conversations.groupForDrawer() }
+    val historyConversations = remember(state.conversations, state.projects, isSearching) {
+        if (isSearching || state.projects.isEmpty()) {
+            state.conversations
+        } else {
+            // 非搜索模式下，未置顶且归属项目的对话收纳进可折叠「项目」树；置顶对话仍在顶部置顶区。
+            state.conversations.filter { it.isPinned || it.projectId == null }
+        }
+    }
+    val conversationsByProjectId = remember(state.conversations) {
+        state.conversations.filter { it.projectId != null }.groupBy { it.projectId!! }
+    }
+    var projectsSectionExpanded by remember { mutableStateOf(true) }
+    val expandedProjectIds = remember { mutableStateMapOf<String, Boolean>() }
+    val shownAllProjectIds = remember { mutableStateMapOf<String, Boolean>() }
+    LaunchedEffect(state.activeProjectId) {
+        state.activeProjectId?.let { id -> expandedProjectIds[id] = true }
+    }
+    val groups = remember(historyConversations) { historyConversations.groupForDrawer() }
     val containerColor = if (isFlatShell) flatPalette.pageBackground else conversationPaneContainerColor()
     val paneBackdrop = if (isFlatShell) null else rememberGlassBackdrop(containerColor)
     val barInsets = remember { PaneBarInsets() }
     val keyboard = LocalSoftwareKeyboardController.current
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf(emptySet<String>()) }
+    var showBatchDeleteConfirm by remember { mutableStateOf(false) }
+    val selectableIds = remember(state.conversations) {
+        state.conversations.filterNot { it.isActiveRun }.map { it.id }
+    }
+    val selectableAllIds = remember(state.conversations) {
+        state.conversations.map { it.id }
+    }
+    val unpinnedSelectableIds = remember(state.conversations) {
+        state.conversations.filter { !it.isPinned && !it.isActiveRun }.map { it.id }
+    }
+    val effectiveSelectedIds = remember(selectedIds, selectableAllIds) {
+        selectedIds.intersect(selectableAllIds.toSet())
+    }
+    val selectedConversations = remember(state.conversations, effectiveSelectedIds) {
+        state.conversations.filter { it.id in effectiveSelectedIds }
+    }
+    val hasSelectedActiveRun = remember(selectedConversations) {
+        selectedConversations.any { it.isActiveRun }
+    }
+    LaunchedEffect(isRevealed) {
+        if (!isRevealed && selectionMode) {
+            selectionMode = false
+            selectedIds = emptySet()
+            showBatchDeleteConfirm = false
+        }
+    }
+    LaunchedEffect(state.conversations) {
+        if (selectionMode && state.conversations.isEmpty()) {
+            selectionMode = false
+            selectedIds = emptySet()
+            showBatchDeleteConfirm = false
+        }
+    }
     LaunchedEffect(listState.isScrollInProgress) {
         if (listState.isScrollInProgress) keyboard?.hide()
     }
@@ -241,12 +323,125 @@ internal fun ConversationPanePanel(
                                 }
                             }
 
-                            if (state.conversations.isEmpty()) {
-                                item(key = "pane_empty_conversations") {
-                                    EmptyConversations(
-                                        isSearching = isSearching,
+                            if (!isSearching) {
+                                item(key = "pane_projects_header") {
+                                    PaneProjectsSectionHeader(
+                                        expanded = projectsSectionExpanded,
                                         isFlatShell = isFlatShell,
+                                        onToggleExpand = { projectsSectionExpanded = !projectsSectionExpanded },
+                                        onCreateProject = onCreateProject,
                                     )
+                                }
+                                if (projectsSectionExpanded) {
+                                    if (state.projects.isEmpty()) {
+                                        item(key = "pane_create_project_empty") {
+                                            PaneCreateProjectEmptyRow(
+                                                isFlatShell = isFlatShell,
+                                                onClick = onCreateProject,
+                                            )
+                                        }
+                                    } else {
+                                        state.projects.forEach { project ->
+                                            val projectChats = conversationsByProjectId[project.id].orEmpty()
+                                            val isProjectExpanded = expandedProjectIds[project.id]
+                                                ?: (project.id == state.activeProjectId)
+                                            val showAll = shownAllProjectIds[project.id] == true
+                                            val visibleChats = if (showAll) {
+                                                projectChats
+                                            } else {
+                                                projectChats.take(PROJECT_COLLAPSED_PREVIEW_LIMIT)
+                                            }
+                                            val hiddenCount = (projectChats.size - visibleChats.size).coerceAtLeast(0)
+
+                                            item(key = "project-folder-${project.id}") {
+                                                PaneProjectFolderRow(
+                                                    project = project,
+                                                    expanded = isProjectExpanded,
+                                                    active = project.id == state.activeProjectId,
+                                                    isFlatShell = isFlatShell,
+                                                    backdrop = paneBackdrop,
+                                                    onToggleExpand = {
+                                                        expandedProjectIds[project.id] = !isProjectExpanded
+                                                    },
+                                                    onNewConversation = {
+                                                        expandedProjectIds[project.id] = true
+                                                        onProjectNewConversation(project.id)
+                                                    },
+                                                    onEditProject = { onProjectEdit(project.id) },
+                                                    onDeleteProject = { onProjectDelete(project.id) },
+                                                )
+                                            }
+                                            if (isProjectExpanded) {
+                                                if (projectChats.isEmpty()) {
+                                                    item(key = "project-empty-${project.id}") {
+                                                        PaneProjectEmptyChatsHint(
+                                                            isFlatShell = isFlatShell,
+                                                            onClick = { onProjectNewConversation(project.id) },
+                                                        )
+                                                    }
+                                                } else {
+                                                    items(
+                                                        items = visibleChats,
+                                                        key = { "proj-${project.id}-${it.id}" },
+                                                    ) { conversation ->
+                                                        ConversationHistoryRow(
+                                                            conversation = conversation,
+                                                            selected = conversation.id == state.selectedConversationId,
+                                                            backdrop = paneBackdrop,
+                                                            isFlatShell = isFlatShell,
+                                                            childIndent = 16.dp,
+                                                            selectionMode = selectionMode,
+                                                            checked = conversation.id in effectiveSelectedIds,
+                                                            onClick = {
+                                                                if (selectionMode) {
+                                                                    selectedIds = if (conversation.id in effectiveSelectedIds) {
+                                                                        effectiveSelectedIds - conversation.id
+                                                                    } else {
+                                                                        effectiveSelectedIds + conversation.id
+                                                                    }
+                                                                } else {
+                                                                    onConversationSelected(conversation.id)
+                                                                }
+                                                            },
+                                                            onEnterSelectionMode = {
+                                                                selectionMode = true
+                                                                selectedIds = setOf(conversation.id)
+                                                            },
+                                                            onTogglePin = { onConversationTogglePin(conversation) },
+                                                            onRename = { onConversationRename(conversation) },
+                                                            onMoveToProject = { onConversationMoveToProject(conversation) },
+                                                            onRemoveFromProject = { onConversationRemoveFromProject(conversation) },
+                                                            onExport = { onConversationExport(conversation) },
+                                                            onDelete = { onConversationDelete(conversation) },
+                                                        )
+                                                    }
+                                                    if (hiddenCount > 0 || (showAll && projectChats.size > PROJECT_COLLAPSED_PREVIEW_LIMIT)) {
+                                                        item(key = "project-toggle-more-${project.id}") {
+                                                            PaneProjectShowMoreRow(
+                                                                hiddenCount = hiddenCount,
+                                                                showingAll = showAll,
+                                                                isFlatShell = isFlatShell,
+                                                                onClick = {
+                                                                    shownAllProjectIds[project.id] = !showAll
+                                                                },
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (historyConversations.isEmpty()) {
+                                if (isSearching || state.projects.isEmpty()) {
+                                    item(key = "pane_empty_conversations") {
+                                        EmptyConversations(
+                                            isSearching = isSearching,
+                                            isFlatShell = isFlatShell,
+                                        )
+                                    }
                                 }
                             } else {
                                 groups.forEachIndexed { groupIndex, group ->
@@ -267,9 +462,28 @@ internal fun ConversationPanePanel(
                                             selected = conversation.id == state.selectedConversationId,
                                             backdrop = paneBackdrop,
                                             isFlatShell = isFlatShell,
-                                            onClick = { onConversationSelected(conversation.id) },
+                                            showProjectSubtitle = isSearching,
+                                            selectionMode = selectionMode,
+                                            checked = conversation.id in effectiveSelectedIds,
+                                            onClick = {
+                                                if (selectionMode) {
+                                                    selectedIds = if (conversation.id in effectiveSelectedIds) {
+                                                        effectiveSelectedIds - conversation.id
+                                                    } else {
+                                                        effectiveSelectedIds + conversation.id
+                                                    }
+                                                } else {
+                                                    onConversationSelected(conversation.id)
+                                                }
+                                            },
+                                            onEnterSelectionMode = {
+                                                selectionMode = true
+                                                selectedIds = setOf(conversation.id)
+                                            },
                                             onTogglePin = { onConversationTogglePin(conversation) },
                                             onRename = { onConversationRename(conversation) },
+                                            onMoveToProject = { onConversationMoveToProject(conversation) },
+                                            onRemoveFromProject = { onConversationRemoveFromProject(conversation) },
                                             onExport = { onConversationExport(conversation) },
                                             onDelete = { onConversationDelete(conversation) },
                                         )
@@ -280,14 +494,48 @@ internal fun ConversationPanePanel(
                     }
                     if (isFlatShell) {
                         FlatPaneHeader(
+                            selectionMode = selectionMode,
+                            selectedCount = effectiveSelectedIds.size,
+                            allSelected = selectableAllIds.isNotEmpty() && effectiveSelectedIds.size == selectableAllIds.size,
+                            hasUnpinnedSelectable = unpinnedSelectableIds.isNotEmpty(),
+                            onToggleSelectAll = {
+                                selectedIds = if (effectiveSelectedIds.size == selectableAllIds.size) {
+                                    emptySet()
+                                } else {
+                                    selectableAllIds.toSet()
+                                }
+                            },
+                            onSelectUnpinned = {
+                                selectedIds = unpinnedSelectableIds.toSet()
+                            },
+                            onExitSelectionMode = {
+                                selectionMode = false
+                                selectedIds = emptySet()
+                            },
                             modifier = Modifier.background(containerColor),
                         )
                         FlatPaneBottomBar(
                             query = state.searchQuery,
                             onSearchChange = onSearchChange,
                             hasPermissionAttention = hasPermissionAttention,
+                            hasUpdateAttention = hasUpdateAttention,
                             onOpenPermissions = onOpenPermissions,
                             onOpenSettings = onOpenSettings,
+                            selectionMode = selectionMode,
+                            selectedCount = effectiveSelectedIds.size,
+                            onRequestBatchMove = {
+                                if (selectedConversations.isNotEmpty()) {
+                                    onConversationsMoveToProject(selectedConversations) {
+                                        selectionMode = false
+                                        selectedIds = emptySet()
+                                    }
+                                }
+                            },
+                            onRequestBatchDelete = {
+                                if (effectiveSelectedIds.isNotEmpty()) {
+                                    showBatchDeleteConfirm = true
+                                }
+                            },
                             modifier = Modifier.background(containerColor.copy(alpha = 0.96f)),
                         )
                     } else {
@@ -300,6 +548,7 @@ internal fun ConversationPanePanel(
                             query = state.searchQuery,
                             isRevealed = isRevealed,
                             hasPermissionAttention = hasPermissionAttention,
+                            hasUpdateAttention = hasUpdateAttention,
                             containerColor = containerColor,
                             backdrop = paneBackdrop,
                             onSearchChange = onSearchChange,
@@ -332,6 +581,30 @@ internal fun ConversationPanePanel(
                     .width(0.5.dp)
                     .background(if (isFlatShell) flatPalette.borderSubtle else conversationPaneEdgeBorderColor()),
             )
+            GlassDialog(
+                show = showBatchDeleteConfirm && effectiveSelectedIds.isNotEmpty(),
+                backdrop = currentGlassOverlayBackdrop() ?: paneBackdrop,
+                title = stringResource(R.string.conversation_batch_delete_confirm_title),
+                summary = if (hasSelectedActiveRun) {
+                    "${stringResource(R.string.conversation_batch_delete_confirm_summary, effectiveSelectedIds.size)}\n${stringResource(R.string.conversation_batch_running_protected)}"
+                } else {
+                    stringResource(R.string.conversation_batch_delete_confirm_summary, effectiveSelectedIds.size)
+                },
+                onDismissRequest = { showBatchDeleteConfirm = false },
+            ) {
+                DialogActions(
+                    confirmText = stringResource(R.string.conversation_batch_delete_action, effectiveSelectedIds.size),
+                    destructive = true,
+                    onCancel = { showBatchDeleteConfirm = false },
+                    onConfirm = {
+                        val targets = selectableIds.filter { it in effectiveSelectedIds }
+                        showBatchDeleteConfirm = false
+                        selectionMode = false
+                        selectedIds = emptySet()
+                        onConversationsBatchDelete(targets)
+                    },
+                )
+            }
         }
     }
 }
@@ -508,9 +781,16 @@ private fun ConversationHistoryRow(
     selected: Boolean,
     backdrop: Backdrop?,
     isFlatShell: Boolean = false,
+    childIndent: Dp = 0.dp,
+    showProjectSubtitle: Boolean = false,
+    selectionMode: Boolean = false,
+    checked: Boolean = false,
     onClick: () -> Unit,
+    onEnterSelectionMode: () -> Unit = {},
     onTogglePin: () -> Unit,
     onRename: () -> Unit,
+    onMoveToProject: () -> Unit = {},
+    onRemoveFromProject: () -> Unit = {},
     onExport: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -545,16 +825,26 @@ private fun ConversationHistoryRow(
             .fillMaxWidth()
             .then(
                 if (isFlatShell) {
-                    Modifier.onGloballyPositioned { rowBounds = it.boundsInWindow() }
+                    Modifier
+                        .padding(start = childIndent)
+                        .onGloballyPositioned { rowBounds = it.boundsInWindow() }
                 } else {
-                    Modifier.padding(horizontal = ConversationPanelMetrics.PaneHorizontalPadding)
+                    Modifier
+                        .padding(horizontal = ConversationPanelMetrics.PaneHorizontalPadding)
+                        .padding(start = childIndent)
                 },
             ),
     ) {
         if (isFlatShell) {
             val title = conversation.title.ifBlank { conversation.preview }
-            val subtitle = conversation.characterName?.takeIf { it != title }
-                ?: conversation.timeLabel.takeIf { it.isNotBlank() }
+            val subtitleParts = buildList {
+                if (showProjectSubtitle) {
+                    conversation.projectName?.takeIf { it.isNotBlank() }?.let(::add)
+                }
+                conversation.characterName?.takeIf { it != title }?.let(::add)
+                    ?: conversation.timeLabel.takeIf { it.isNotBlank() }?.let(::add)
+            }
+            val subtitle = subtitleParts.joinToString(" · ").ifBlank { null }
             FlatConversationRow(
                 title = title,
                 subtitle = subtitle,
@@ -562,6 +852,8 @@ private fun ConversationHistoryRow(
                 selected = selected,
                 isPinned = conversation.isPinned,
                 isActiveRun = conversation.isActiveRun,
+                selectionMode = selectionMode,
+                checked = checked,
                 characterAvatar = conversation.characterName?.let { name ->
                     {
                         CharacterAvatar(
@@ -576,8 +868,10 @@ private fun ConversationHistoryRow(
                 },
                 onClick = onClick,
                 onLongClick = {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                    showActionMenu = true
+                    if (!selectionMode) {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                        showActionMenu = true
+                    }
                 },
                 onMoreClick = { showActionMenu = true },
             )
@@ -720,7 +1014,10 @@ private fun ConversationHistoryRow(
             },
         )
         val renameText = stringResource(R.string.action_rename)
+        val moveProjectText = stringResource(R.string.project_move_action)
+        val removeProjectText = stringResource(R.string.project_remove_action)
         val exportText = stringResource(R.string.action_export)
+        val batchSelectText = stringResource(R.string.conversation_batch_select_action)
         val deleteText = stringResource(R.string.action_delete)
         val overlayBackdrop = currentGlassOverlayBackdrop() ?: backdrop
         val menuContent: @Composable ColumnScope.() -> Unit = {
@@ -741,6 +1038,24 @@ private fun ConversationHistoryRow(
                 },
             )
             GlassPopupItem(
+                text = moveProjectText,
+                icon = Icons.Rounded.DriveFileMove,
+                onClick = {
+                    showActionMenu = false
+                    onMoveToProject()
+                },
+            )
+            if (conversation.projectId != null) {
+                GlassPopupItem(
+                    text = removeProjectText,
+                    icon = Icons.Rounded.RemoveCircleOutline,
+                    onClick = {
+                        showActionMenu = false
+                        onRemoveFromProject()
+                    },
+                )
+            }
+            GlassPopupItem(
                 text = exportText,
                 icon = MiuixIcons.Glass.Download,
                 onClick = {
@@ -748,6 +1063,16 @@ private fun ConversationHistoryRow(
                     onExport()
                 },
             )
+            if (isFlatShell) {
+                GlassPopupItem(
+                    text = batchSelectText,
+                    icon = Icons.Rounded.Checklist,
+                    onClick = {
+                        showActionMenu = false
+                        onEnterSelectionMode()
+                    },
+                )
+            }
             HorizontalDivider(
                 modifier = Modifier.padding(
                     horizontal = GlassPopupDefaults.DividerPaddingHorizontal,
@@ -894,4 +1219,299 @@ private fun isUpdatedToday(timestampMillis: Long): Boolean {
     return now.get(java.util.Calendar.ERA) == target.get(java.util.Calendar.ERA) &&
         now.get(java.util.Calendar.YEAR) == target.get(java.util.Calendar.YEAR) &&
         now.get(java.util.Calendar.DAY_OF_YEAR) == target.get(java.util.Calendar.DAY_OF_YEAR)
+}
+
+private const val PROJECT_COLLAPSED_PREVIEW_LIMIT = 5
+
+@Composable
+private fun PaneProjectsSectionHeader(
+    expanded: Boolean,
+    isFlatShell: Boolean,
+    onToggleExpand: () -> Unit,
+    onCreateProject: () -> Unit,
+) {
+    val flatPalette = rememberFlatChatPalette()
+    val textColor = if (isFlatShell) flatPalette.textSecondary else MiuixTheme.colorScheme.onBackgroundVariant
+    val horizontalInset = if (isFlatShell) {
+        20.dp
+    } else {
+        ConversationPanelMetrics.PaneHorizontalPadding + ConversationPanelMetrics.RowHorizontalPadding
+    }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 0f else -90f,
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = 460f),
+        label = "ProjectsHeaderChevron",
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = horizontalInset,
+                top = if (isFlatShell) 18.dp else ConversationPanelMetrics.FirstSectionTopPadding,
+                end = if (isFlatShell) 12.dp else ConversationPanelMetrics.PaneHorizontalPadding + 4.dp,
+                bottom = 4.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onToggleExpand,
+                )
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.project_section_title),
+                style = MiuixTheme.textStyles.footnote1,
+                fontWeight = FontWeight.Medium,
+                color = textColor,
+            )
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(16.dp)
+                    .graphicsLayer { rotationZ = chevronRotation },
+                tint = textColor.copy(alpha = 0.85f),
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onCreateProject),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.CreateNewFolder,
+                contentDescription = stringResource(R.string.project_create),
+                modifier = Modifier.size(17.dp),
+                tint = textColor,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PaneCreateProjectEmptyRow(
+    isFlatShell: Boolean,
+    onClick: () -> Unit,
+) {
+    val flatPalette = rememberFlatChatPalette()
+    val colors = MiuixTheme.colorScheme
+    val fg = if (isFlatShell) flatPalette.textSecondary else colors.onSurfaceVariantSummary
+    val horizontalInset = if (isFlatShell) 10.dp else ConversationPanelMetrics.PaneHorizontalPadding
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalInset)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.CreateNewFolder,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = fg,
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = stringResource(R.string.project_create),
+            style = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp),
+            color = fg,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PaneProjectFolderRow(
+    project: ProjectSummaryUi,
+    expanded: Boolean,
+    active: Boolean,
+    isFlatShell: Boolean,
+    backdrop: Backdrop?,
+    onToggleExpand: () -> Unit,
+    onNewConversation: () -> Unit,
+    onEditProject: () -> Unit,
+    onDeleteProject: () -> Unit,
+) {
+    var showMenu by remember { mutableStateOf(false) }
+    var rowBounds by remember { mutableStateOf(Rect.Zero) }
+    val hapticFeedback = LocalHapticFeedback.current
+    val flatPalette = rememberFlatChatPalette()
+    val colors = MiuixTheme.colorScheme
+    val titleColor = if (isFlatShell) flatPalette.textPrimary else colors.onSurface
+    val subtleColor = if (isFlatShell) flatPalette.textSecondary else colors.onSurfaceVariantSummary
+    val rowBg = if (active && isFlatShell) flatPalette.surfaceMuted.copy(alpha = 0.65f) else if (active) colors.tertiaryContainer.copy(alpha = 0.45f) else Color.Transparent
+    val rowPaddingH = if (isFlatShell) 10.dp else ConversationPanelMetrics.PaneHorizontalPadding
+    val rowShape = RoundedCornerShape(12.dp)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = rowPaddingH)
+            .onGloballyPositioned { rowBounds = it.boundsInWindow() },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp)
+                .clip(rowShape)
+                .then(if (rowBg != Color.Transparent) Modifier.background(rowBg, rowShape) else Modifier)
+                .combinedClickable(
+                    onClick = onToggleExpand,
+                    onLongClick = {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                        showMenu = true
+                    },
+                )
+                .padding(start = 10.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Folder,
+                contentDescription = null,
+                modifier = Modifier.size(19.dp),
+                tint = if (expanded || active) colors.primary else titleColor.copy(alpha = 0.85f),
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = project.name,
+                    style = MiuixTheme.textStyles.body1.copy(
+                        fontSize = 14.5.sp,
+                        fontWeight = if (active || expanded) FontWeight.Medium else FontWeight.Normal,
+                    ),
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                project.workingDirLabel?.let { dir ->
+                    Text(
+                        text = dir,
+                        style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp),
+                        color = subtleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button) { showMenu = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreHoriz,
+                    contentDescription = stringResource(R.string.action_more),
+                    modifier = Modifier.size(17.dp),
+                    tint = subtleColor,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onNewConversation),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = stringResource(R.string.project_new_chat_desc, project.name),
+                    modifier = Modifier.size(18.dp),
+                    tint = subtleColor,
+                )
+            }
+        }
+
+        val overlayBackdrop = currentGlassOverlayBackdrop() ?: backdrop
+        TopLayer {
+            GlassPopup(
+                show = showMenu,
+                onDismissRequest = { showMenu = false },
+                anchorBounds = rowBounds,
+                backdrop = overlayBackdrop,
+            ) {
+                GlassPopupItem(
+                    text = stringResource(R.string.project_edit),
+                    icon = Icons.Rounded.Edit,
+                    onClick = {
+                        showMenu = false
+                        onEditProject()
+                    },
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(
+                        horizontal = GlassPopupDefaults.DividerPaddingHorizontal,
+                        vertical = GlassPopupDefaults.DividerPaddingVertical,
+                    ),
+                    thickness = GlassPopupDefaults.DividerThickness,
+                )
+                GlassPopupItem(
+                    text = stringResource(R.string.project_delete),
+                    icon = Icons.Rounded.DeleteOutline,
+                    contentColor = MiuixTheme.colorScheme.error,
+                    onClick = {
+                        showMenu = false
+                        onDeleteProject()
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PaneProjectEmptyChatsHint(
+    isFlatShell: Boolean,
+    onClick: () -> Unit,
+) {
+    val flatPalette = rememberFlatChatPalette()
+    val subtle = if (isFlatShell) flatPalette.textSecondary else MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val startInset = if (isFlatShell) 40.dp else ConversationPanelMetrics.PaneHorizontalPadding + 42.dp
+    Text(
+        text = stringResource(R.string.project_empty_chats),
+        style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
+        color = subtle.copy(alpha = 0.8f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(start = startInset, end = 16.dp, top = 4.dp, bottom = 6.dp),
+    )
+}
+
+@Composable
+private fun PaneProjectShowMoreRow(
+    hiddenCount: Int,
+    showingAll: Boolean,
+    isFlatShell: Boolean,
+    onClick: () -> Unit,
+) {
+    val flatPalette = rememberFlatChatPalette()
+    val subtle = if (isFlatShell) flatPalette.textSecondary else MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val startInset = if (isFlatShell) 40.dp else ConversationPanelMetrics.PaneHorizontalPadding + 42.dp
+    Text(
+        text = stringResource(
+            if (showingAll) R.string.project_show_less else R.string.project_show_more,
+            hiddenCount,
+        ),
+        style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+        color = subtle,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(start = startInset, end = 16.dp, top = 4.dp, bottom = 6.dp),
+    )
 }

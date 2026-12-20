@@ -257,6 +257,9 @@ private class BlockConverter(
                 "eta-doc", "eta-writing", "eta-document" -> RichBlockParser.parseDocumentBlock(rawBody)?.let {
                     return MarkdownDocumentCard(node.startOffset, it)
                 }
+                "eta-video", "video" -> RichBlockParser.parseVideoCard(rawBody)?.let {
+                    return MarkdownVideoCard(node.startOffset, it)
+                }
             }
         }
 
@@ -465,6 +468,7 @@ internal fun List<MarkdownBlock>.revealKeys(): Set<RevealBlockKey> = buildSet {
             is MarkdownRichPlaceholder,
             is MarkdownInteractiveUi,
             is MarkdownDocumentCard,
+            is MarkdownVideoCard,
             -> Unit
         }
     }
@@ -489,6 +493,7 @@ private fun List<MarkdownBlock>.firstRevealKey(): RevealBlockKey? = asSequence()
             is MarkdownRichPlaceholder,
             is MarkdownInteractiveUi,
             is MarkdownDocumentCard,
+            is MarkdownVideoCard,
             -> null
         }
     }

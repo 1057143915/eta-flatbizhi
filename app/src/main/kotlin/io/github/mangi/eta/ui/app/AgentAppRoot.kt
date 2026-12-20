@@ -2,6 +2,8 @@ package io.github.mangi.eta.ui.app
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -9,8 +11,10 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -40,9 +44,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.mangi.eta.BuildConfig
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.data.update.AppUpdateManager
 import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
 import io.github.mangi.eta.agent.device.DeviceLocationProvider
 import io.github.mangi.eta.agent.device.RootAccess
@@ -50,15 +57,25 @@ import io.github.mangi.eta.ui.screens.scheduled.ScheduledTaskDetailScreen
 import io.github.mangi.eta.ui.screens.scheduled.ScheduledTaskEditorScreen
 import io.github.mangi.eta.ui.screens.scheduled.ScheduledTasksScreen
 import io.github.mangi.eta.core.AndroidAgentLogger
+import io.github.mangi.eta.core.CrashReportStore
+import io.github.mangi.eta.core.CrashReportSummary
+import io.github.mangi.eta.core.safeLogType
+import io.github.mangi.eta.data.model.Project
+import kotlinx.coroutines.withContext
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
+import io.github.mangi.eta.ui.screens.settings.AppIconSettingsScreen
+import io.github.mangi.eta.ui.screens.settings.SelfHelpDoctorScreen
+import io.github.mangi.eta.ui.screens.settings.TokenUsageScreen
 import io.github.mangi.eta.ui.screens.settings.AppearanceSettingsScreen
 import io.github.mangi.eta.ui.IncomingShareRequest
 import io.github.mangi.eta.ui.screens.settings.SettingsScreen
 import io.github.mangi.eta.ui.components.ChatImagePreviewHost
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
+import io.github.mangi.eta.ui.components.SafeUriHandlerHost
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.model.AgentHomeAction
+import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.AgentMemoryAction
 import io.github.mangi.eta.ui.model.AgentSkillsAction
 import io.github.mangi.eta.ui.model.AgentSystemEnhanceAction
@@ -74,6 +91,7 @@ import io.github.mangi.eta.ui.screens.providers.CommunityCatalogProviderScreen
 import io.github.mangi.eta.ui.screens.providers.CommunityCatalogScreen
 import io.github.mangi.eta.ui.screens.providers.ModelProviderDetailScreen
 import io.github.mangi.eta.ui.screens.providers.ModelProviderListScreen
+import io.github.mangi.eta.ui.screens.providers.ProviderModelEditScreen
 import io.github.mangi.eta.ui.screens.backup.DataBackupScreen
 import io.github.mangi.eta.ui.screens.browser.AgentBrowserActivity
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
@@ -88,6 +106,9 @@ import io.github.mangi.eta.ui.screens.mcp.McpServerDetailScreen
 import io.github.mangi.eta.ui.screens.mcp.McpServersScreen
 import io.github.mangi.eta.ui.screens.memory.AgentMemoryScreen
 import io.github.mangi.eta.ui.screens.permissions.PermissionHealthScreen
+import io.github.mangi.eta.ui.screens.projects.MoveToProjectSheet
+import io.github.mangi.eta.ui.screens.projects.ProjectEditorSheet
+import io.github.mangi.eta.ui.screens.projects.ProjectEmptyChatState
 import io.github.mangi.eta.ui.screens.plugins.AgentPluginsScreen
 import io.github.mangi.eta.ui.screens.plugins.PluginDetailScreen
 import io.github.mangi.eta.ui.screens.plugins.PluginPanelScreen
@@ -103,6 +124,7 @@ import io.github.mangi.eta.ui.screens.terminal.WorkspaceScreen
 import io.github.mangi.eta.ui.screens.imagegen.ImageGenGalleryScreen
 import io.github.mangi.eta.ui.screens.imagegen.ImageGenSettingsScreen
 import io.github.mangi.eta.ui.screens.tools.AgentToolsScreen
+import io.github.mangi.eta.ui.screens.tools.AppInspectSettingsScreen
 import io.github.mangi.eta.ui.screens.tools.WebToolsSettingsScreen
 import io.github.mangi.eta.ui.screens.voice.SpeechOssScreen
 import io.github.mangi.eta.ui.screens.voice.SpeechRecognitionScreen
@@ -110,9 +132,12 @@ import io.github.mangi.eta.ui.screens.voice.SpeechSettingsScreen
 import io.github.mangi.eta.ui.screens.voice.SpeechSynthesisScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
@@ -130,6 +155,7 @@ import io.github.mangi.eta.ui.state.ArchivedConversationRequest
 import io.github.mangi.eta.ui.state.CharacterLibraryViewModel
 import io.github.mangi.eta.ui.state.CommunityCatalogViewModel
 import io.github.mangi.eta.ui.state.ConversationMarkdownExporter
+import io.github.mangi.eta.ui.state.TerminalProjectTarget
 import io.github.mangi.eta.ui.state.buildToolsState
 
 /**
@@ -156,16 +182,11 @@ fun AgentAppRoot(
     val resources = LocalResources.current
     val uiScope = rememberCoroutineScope()
     val backStack = rememberNavBackStack<AppRoute>(AppRoute.Home)
+
     LaunchedEffect(openSpeechSettings) {
         if (openSpeechSettings) {
             if (backStack.lastOrNull() != AppRoute.SpeechSettings) backStack.add(AppRoute.SpeechSettings)
             onSpeechSettingsOpened()
-        }
-    }
-    LaunchedEffect(openTerminal) {
-        if (openTerminal) {
-            if (backStack.lastOrNull() != AppRoute.Terminal) backStack.add(AppRoute.Terminal)
-            onTerminalOpened()
         }
     }
     val navigator = remember(backStack) { AgentNavigator(backStack) }
@@ -204,8 +225,30 @@ fun AgentAppRoot(
     var conversationRenameTarget by remember { mutableStateOf<ConversationSummaryUi?>(null) }
     var conversationDeleteTarget by remember { mutableStateOf<ConversationSummaryUi?>(null) }
     var conversationExportTarget by remember { mutableStateOf<ConversationSummaryUi?>(null) }
+    var projectEditorRequest by remember { mutableStateOf<ProjectEditorRequest?>(null) }
+    var moveToProjectRequest by remember { mutableStateOf<MoveToProjectRequest?>(null) }
+    var projectDeleteTarget by remember { mutableStateOf<Project?>(null) }
     var messageDeleteTarget by remember { mutableStateOf<MessageMutationTarget?>(null) }
     var messageRegenerateTarget by remember { mutableStateOf<MessageMutationTarget?>(null) }
+    var unreadCrash by remember { mutableStateOf<CrashReportSummary?>(null) }
+    var retainedCrash by remember { mutableStateOf<CrashReportSummary?>(null) }
+    if (unreadCrash != null) retainedCrash = unreadCrash
+    val currentRoute = backStack.lastOrNull()
+    LaunchedEffect(currentRoute) {
+        currentRoute?.let { CrashReportStore.recordRoute(it::class.simpleName.orEmpty()) }
+    }
+    LaunchedEffect(Unit) {
+        unreadCrash = withContext(Dispatchers.IO) { CrashReportStore.peekUnreadCrash(context) }
+    }
+    LaunchedEffect(context) {
+        AppUpdateManager.init(context)
+        delay(2_500L)
+        AppUpdateManager.checkSilentlyIfDue(
+            currentVersionName = BuildConfig.VERSION_NAME,
+            currentVersionCode = BuildConfig.VERSION_CODE.toLong(),
+        )
+    }
+    val updateBadgeState by AppUpdateManager.stateFlow.collectAsStateWithLifecycle()
     val conversationExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/markdown"),
     ) { uri ->
@@ -305,6 +348,22 @@ fun AgentAppRoot(
         }
     }
 
+    fun openTerminal(project: Project?) {
+        val target = project?.let { TerminalProjectTarget.of(context, it) }
+        appViewModel.terminalStore.focusProject(target)
+        appViewModel.consoleStore.focusProject(target)
+        pushRoute(AppRoute.Terminal)
+    }
+
+    LaunchedEffect(openTerminal) {
+        if (openTerminal) {
+            appViewModel.terminalStore.focusProject(null)
+            appViewModel.consoleStore.focusProject(null)
+            if (backStack.lastOrNull() != AppRoute.Terminal) backStack.add(AppRoute.Terminal)
+            onTerminalOpened()
+        }
+    }
+
     fun selectConversation(conversationId: String) {
         focusManager.clearFocus()
         agentState.selectConversation(conversationId)
@@ -312,11 +371,20 @@ fun AgentAppRoot(
         conversationPaneOpen = false
     }
 
-    fun createConversation() {
+    fun createConversation(projectId: String? = null) {
         focusManager.clearFocus()
-        agentState.createConversation()
+        agentState.createConversation(projectId = projectId)
         navigator.popToHome()
         conversationPaneOpen = false
+    }
+
+    fun removeConversationFromProject(conversation: ConversationSummaryUi) {
+        agentState.moveConversationsToProject(listOf(conversation.id), null)
+        Toast.makeText(
+            context,
+            resources.getString(R.string.project_removed_toast),
+            Toast.LENGTH_SHORT,
+        ).show()
     }
 
     fun openConversationBrowser() {
@@ -333,6 +401,7 @@ fun AgentAppRoot(
         content: @Composable (androidx.compose.foundation.layout.PaddingValues) -> Unit,
     ) {
         val isHome = route is AppRoute.Home
+        val currentProject = if (isHome) agentState.currentConversationProject else null
         val hasPermissionAttention = permissionHealth.permissionHealthState.items.any { item ->
             item.id in CorePermissionAttentionIds &&
                 (item.status == PermissionStatusUi.Missing || item.status == PermissionStatusUi.Warning)
@@ -347,7 +416,7 @@ fun AgentAppRoot(
             onDismissConversationPane = { conversationPaneOpen = false },
             onSearchConversations = { query -> agentState.updateSearchQuery(query) },
             onNewConversation = { createConversation() },
-            onOpenTerminal = { pushRoute(AppRoute.Terminal) },
+            onOpenTerminal = { openTerminal(currentProject) },
             onOpenBrowser = { openConversationBrowser() },
             onSelectConversation = { conversationId -> selectConversation(conversationId) },
             onConversationTogglePin = { conversation ->
@@ -368,6 +437,62 @@ fun AgentAppRoot(
             onConversationDelete = { conversation ->
                 conversationDeleteTarget = conversation
             },
+            onConversationsBatchDelete = { ids ->
+                val browserKey = (backStack.lastOrNull() as? AppRoute.Browser)?.sessionKey
+                val res = agentState.deleteConversations(ids)
+                if (browserKey != null && browserKey in ids) {
+                    navigator.popToHome()
+                }
+                val msg = when {
+                    res.deletedCount > 0 && res.skippedActiveCount > 0 ->
+                        resources.getString(R.string.conversation_batch_deleted_with_skipped, res.deletedCount, res.skippedActiveCount)
+                    res.deletedCount > 0 ->
+                        resources.getString(R.string.conversation_batch_deleted, res.deletedCount)
+                    res.skippedActiveCount > 0 ->
+                        resources.getString(R.string.conversation_batch_all_skipped)
+                    else -> null
+                }
+                if (msg != null) {
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
+            },
+            onCreateProject = {
+                projectEditorRequest = ProjectEditorRequest(
+                    editingProject = null,
+                    openAfterCreate = true,
+                )
+            },
+            onProjectNewConversation = { projectId -> createConversation(projectId = projectId) },
+            onProjectEdit = { projectId ->
+                agentState.projects.firstOrNull { it.id == projectId }?.let { project ->
+                    projectEditorRequest = ProjectEditorRequest(
+                        editingProject = project,
+                        openAfterCreate = false,
+                    )
+                }
+            },
+            onProjectDelete = { projectId ->
+                agentState.projects.firstOrNull { it.id == projectId }?.let { project ->
+                    projectDeleteTarget = project
+                }
+            },
+            onConversationMoveToProject = { conversation ->
+                moveToProjectRequest = MoveToProjectRequest(
+                    conversations = listOf(conversation),
+                    onCompleted = {},
+                )
+            },
+            onConversationRemoveFromProject = { conversation ->
+                removeConversationFromProject(conversation)
+            },
+            onConversationsMoveToProject = { conversations, onCompleted ->
+                if (conversations.isNotEmpty()) {
+                    moveToProjectRequest = MoveToProjectRequest(
+                        conversations = conversations,
+                        onCompleted = onCompleted,
+                    )
+                }
+            },
             onOpenTools = { pushRoute(AppRoute.Tools) },
             onOpenSkills = { pushRoute(AppRoute.Skills) },
             onOpenScheduledTasks = { pushRoute(AppRoute.ScheduledTasks) },
@@ -383,9 +508,21 @@ fun AgentAppRoot(
             onHomeReasoningEffortChange = agentState::updateReasoningEffort,
             isHomeStreaming = isHome && agentState.homeState.isStreaming,
             hasPermissionAttention = isHome && hasPermissionAttention,
+            hasUpdateAttention = isHome && updateBadgeState.showBadge,
             onHomeModelSelected = agentState::selectModel,
             onOpenCharacter = {
                 agentState.homeState.roleplay?.let { pushRoute(AppRoute.CharacterDetail(it.characterId)) }
+            },
+            onHomeNewConversationInContext = if (isHome) {
+                { createConversation(projectId = currentProject?.id) }
+            } else null,
+            onEditCurrentProject = currentProject?.let { project ->
+                {
+                    projectEditorRequest = ProjectEditorRequest(
+                        editingProject = project,
+                        openAfterCreate = false,
+                    )
+                }
             },
         ) { padding ->
             Box(
@@ -403,7 +540,8 @@ fun AgentAppRoot(
     } else {
         NavSwipeDirection.LeftToRight
     }
-    ChatImagePreviewHost {
+    SafeUriHandlerHost {
+        ChatImagePreviewHost {
         val previewer = LocalChatImagePreviewer.current
         LaunchedEffect(previewer, navigationResetKey) {
             snapshotFlow { backStack.lastOrNull() }.collect {
@@ -424,6 +562,10 @@ fun AgentAppRoot(
             ) {
                     entry<AppRoute.Home>(swipeDismiss = activeSwipeDismiss) {
                         RoutedShell(route = AppRoute.Home, applyShellPadding = false) { shellPadding ->
+                            val activeProject = agentState.currentConversationProject
+                            val isBlankProjectDraft = activeProject != null &&
+                                agentState.homeState.messages.isEmpty() &&
+                                !agentState.homeState.hasEarlierMessages
                             AgentHomeScreen(
                                 state = agentState.homeState,
                                 modelPickerState = agentState.modelPickerState,
@@ -464,7 +606,9 @@ fun AgentAppRoot(
                                         }
                                         is AgentHomeAction.RegenerateMessage -> {
                                             val impact = agentState.messageRevisionImpact(action.id)
-                                            if (agentState.homeState.roleplay != null || impact?.laterTurnCount == 0) {
+                                            val isRoleplayRewrite = agentState.homeState.roleplay != null &&
+                                                agentState.homeState.messages.any { it.id == action.id && it is AgentMessageUi }
+                                            if (isRoleplayRewrite || impact?.laterTurnCount == 0) {
                                                 agentState.regenerateMessage(action.id)
                                             } else if (impact != null) {
                                                 messageRegenerateTarget = MessageMutationTarget(action.id, impact.laterTurnCount)
@@ -478,6 +622,9 @@ fun AgentAppRoot(
                                         AgentHomeAction.OpenPermissions -> pushRoute(AppRoute.Permissions)
                                         AgentHomeAction.OpenSystemEnhance -> pushRoute(AppRoute.SystemEnhance)
                                         AgentHomeAction.OpenSettings -> pushRoute(AppRoute.Settings)
+                                        AgentHomeAction.OpenAppearanceSettings -> pushRoute(AppRoute.AppearanceSettings)
+                                        AgentHomeAction.OpenTokenUsageDashboard -> pushRoute(AppRoute.TokenUsage)
+                                        is AgentHomeAction.PrefillDraft -> agentState.prefillDraft(action.text)
                                         AgentHomeAction.OpenBrowser -> openConversationBrowser()
                                         AgentHomeAction.ExpandRunTrace -> Unit
                                     }
@@ -507,11 +654,30 @@ fun AgentAppRoot(
                                         onOpenPanel = { pId, panelId ->
                                             pushRoute(AppRoute.PluginPanel(pId, panelId))
                                         },
-                                        onToast = { msg ->
-                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                        },
-                                    )
+                                            onToast = { msg ->
+                                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            },
+                                        )
+                                    },
+                                emptyContent = activeProject?.let { project ->
+                                    { emptyModifier ->
+                                        ProjectEmptyChatState(
+                                            project = project,
+                                            onEditProject = {
+                                                projectEditorRequest = ProjectEditorRequest(
+                                                    editingProject = project,
+                                                    openAfterCreate = false,
+                                                )
+                                            },
+                                            onOpenWorkspaceFiles = { pushRoute(AppRoute.Workspace) },
+                                            onOpenTerminal = { openTerminal(project) },
+                                            modifier = emptyModifier,
+                                        )
+                                    }
                                 },
+                                inputPlaceholderOverride = if (isBlankProjectDraft) {
+                                    stringResource(R.string.project_hub_input_placeholder, activeProject.name)
+                                } else null,
                             )
                         }
                     }
@@ -550,6 +716,9 @@ fun AgentAppRoot(
                     }
                     entry<AppRoute.WebToolsSettings>(swipeDismiss = activeSwipeDismiss) {
                         WebToolsSettingsScreen(onBack = ::popRoute)
+                    }
+                    entry<AppRoute.AppInspectSettings>(swipeDismiss = activeSwipeDismiss) {
+                        AppInspectSettingsScreen(onBack = ::popRoute)
                     }
                     entry<AppRoute.ImageGenSettings>(swipeDismiss = activeSwipeDismiss) {
                         ImageGenSettingsScreen(
@@ -590,12 +759,29 @@ fun AgentAppRoot(
                         )
                     }
                     entry<AppRoute.Plugins>(swipeDismiss = activeSwipeDismiss) {
+                        val lifecycleOwner = LocalLifecycleOwner.current
                         LaunchedEffect(Unit) {
                             plugins.refresh()
+                        }
+                        DisposableEffect(lifecycleOwner) {
+                            val observer = LifecycleEventObserver { _, event ->
+                                if (event == Lifecycle.Event.ON_RESUME) {
+                                    plugins.refreshAuthStates()
+                                }
+                            }
+                            lifecycleOwner.lifecycle.addObserver(observer)
+                            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                         }
                         AgentPluginsScreen(
                             state = plugins.uiState,
                             onBack = ::popRoute,
+                            onSearchQueryChange = plugins::updateSearchQuery,
+                            onInstallBuiltinConnector = plugins::installBuiltinConnector,
+                            onCreateCustomConnector = { name, loginUrl, desc, desktopMode, onCreated ->
+                                plugins.createCustomWebConnector(name, loginUrl, desc, desktopMode) { createdId ->
+                                    onCreated(createdId)
+                                }
+                            },
                             onImportArchive = plugins::importArchive,
                             onConfirmPending = plugins::confirmPendingInstall,
                             onDismissPending = plugins::dismissPendingInstall,
@@ -609,14 +795,42 @@ fun AgentAppRoot(
                         )
                     }
                     entry<AppRoute.PluginDetail>(swipeDismiss = activeSwipeDismiss) { route ->
+                        val lifecycleOwner = LocalLifecycleOwner.current
+                        DisposableEffect(lifecycleOwner, route.pluginId) {
+                            val observer = LifecycleEventObserver { _, event ->
+                                if (event == Lifecycle.Event.ON_RESUME) {
+                                    plugins.refreshAuthStates()
+                                }
+                            }
+                            lifecycleOwner.lifecycle.addObserver(observer)
+                            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                        }
                         val record = plugins.uiState.plugins.firstOrNull { it.manifest.id == route.pluginId }
                         PluginDetailScreen(
                             record = record,
                             storageBytes = plugins.storageSizeBytes(route.pluginId),
+                            authConnected = plugins.uiState.authConnectedMap[route.pluginId] == true,
+                            hasSavedTokenField = { key -> plugins.hasSavedTokenField(route.pluginId, key) },
+                            notice = plugins.uiState.notice,
+                            onDismissNotice = plugins::dismissNotice,
                             onBack = ::popRoute,
                             onToggleEnabled = { enabled -> plugins.togglePlugin(route.pluginId, enabled) },
                             onToggleSurface = { surface, enabled -> plugins.toggleSurface(route.pluginId, surface, enabled) },
                             onOpenPanel = { panelId -> pushRoute(AppRoute.PluginPanel(route.pluginId, panelId)) },
+                            onOpenWebLogin = { loginUrl, desktopMode ->
+                                if (loginUrl.isNotBlank()) {
+                                    context.startActivity(
+                                        AgentBrowserActivity.createLoginIntent(
+                                            context = context,
+                                            sessionKey = "connector_login:${route.pluginId}",
+                                            initialUrl = loginUrl,
+                                            desktopMode = desktopMode,
+                                        ),
+                                    )
+                                }
+                            },
+                            onSaveTokenFields = { values -> plugins.saveTokenAuth(route.pluginId, values) },
+                            onDisconnectAuth = { plugins.disconnectAuth(route.pluginId) },
                             onAskAiFixPlugin = { broken ->
                                 val dir = plugins.pluginDir(broken.manifest.id).absolutePath
                                 createConversation()
@@ -696,96 +910,91 @@ fun AgentAppRoot(
                                     is PermissionHealthAction.OpenItemAction -> {
                                         when (action.itemId) {
                                             LOCAL_NETWORK_PERMISSION_ITEM_ID -> requestLocalNetworkPermission()
-                                            "calendar" -> locationPermissionLauncher.launch(io.github.mangi.eta.agent.device.CalendarPermissions.requested)
-                                            "notification_policy" -> context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
-                                            "accessibility" -> {
-                                                runCatching {
-                                                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                                                }
-                                            }
-                                            "overlay" -> {
-                                                runCatching {
-                                                    context.startActivity(
-                                                        Intent(
-                                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                                            Uri.parse("package:${context.packageName}")
-                                                        )
-                                                    )
-                                                }
-                                            }
+                                            "calendar" -> runCatching {
+                                                locationPermissionLauncher.launch(io.github.mangi.eta.agent.device.CalendarPermissions.requested)
+                                            }.onFailure { openAppDetailsSettings(context) }
+                                            "notification_policy" -> openSettingsWithFallback(
+                                                context,
+                                                Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),
+                                            )
+                                            "accessibility" -> openSettingsWithFallback(
+                                                context,
+                                                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+                                            )
+                                            "overlay" -> openSettingsWithFallback(
+                                                context,
+                                                Intent(
+                                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                    Uri.parse("package:${context.packageName}"),
+                                                ),
+                                            )
                                             "background" -> {
+                                                val pkg = context.packageName
+                                                val appLabel = context.getString(R.string.app_name)
                                                 if (RootAccess.isGranted && Build.MANUFACTURER.lowercase() in setOf("oppo", "realme", "oneplus")) {
                                                     uiScope.launch(Dispatchers.IO) {
-                                                        BoundedRootCommandExecutor(AndroidAgentLogger).use {
-                                                            it.execute(
-                                                                "am start --user current -n " +
-                                                                    "com.oplus.battery/com.oplus.powermanager.fuelgaue.PowerControlActivity " +
-                                                                    "--es title Eta --es pkgName io.github.mangi.eta --es drainType APP",
-                                                            )
+                                                        val cmdResult = runCatching {
+                                                            BoundedRootCommandExecutor(AndroidAgentLogger).use {
+                                                                it.execute(
+                                                                    "am start --user current -n " +
+                                                                        "com.oplus.battery/com.oplus.powermanager.fuelgaue.PowerControlActivity " +
+                                                                        "--es title ${shellSingleQuote(appLabel)} " +
+                                                                        "--es pkgName ${shellSingleQuote(pkg)} --es drainType APP",
+                                                                )
+                                                            }
+                                                        }.getOrNull()
+                                                        if (cmdResult?.ok != true) {
+                                                            withContext(Dispatchers.Main) {
+                                                                openSettingsWithFallback(
+                                                                    context,
+                                                                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                 } else {
-                                                    runCatching {
-                                                        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                                                    }
-                                                }
-                                            }
-                                            "app_list" -> {
-                                                runCatching {
-                                                    context.startActivity(
-                                                        Intent(
-                                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                                            Uri.parse("package:${context.packageName}")
-                                                        )
+                                                    openSettingsWithFallback(
+                                                        context,
+                                                        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
                                                     )
                                                 }
                                             }
+                                            "app_list" -> openAppDetailsSettings(context)
                                             "location" -> {
                                                 when (DeviceLocationProvider.accessState(context)) {
                                                     DeviceLocationProvider.AccessState.DENIED -> {
-                                                        locationPermissionLauncher.launch(
-                                                            arrayOf(
-                                                                Manifest.permission.ACCESS_COARSE_LOCATION,
-                                                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                                            )
-                                                        )
-                                                    }
-                                                    DeviceLocationProvider.AccessState.FOREGROUND_ONLY -> {
                                                         runCatching {
-                                                            context.startActivity(
-                                                                Intent(
-                                                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                                                    Uri.parse("package:${context.packageName}")
-                                                                )
+                                                            locationPermissionLauncher.launch(
+                                                                arrayOf(
+                                                                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                                                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                                                ),
                                                             )
-                                                        }
+                                                        }.onFailure { openAppDetailsSettings(context) }
                                                     }
-                                                    DeviceLocationProvider.AccessState.DISABLED -> {
-                                                        runCatching {
-                                                            context.startActivity(
-                                                                Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
-                                                            )
-                                                        }
-                                                    }
+                                                    DeviceLocationProvider.AccessState.FOREGROUND_ONLY -> openAppDetailsSettings(context)
+                                                    DeviceLocationProvider.AccessState.DISABLED -> openSettingsWithFallback(
+                                                        context,
+                                                        Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS),
+                                                    )
                                                     DeviceLocationProvider.AccessState.AVAILABLE -> {
                                                         permissionHealth.refreshPermissionHealth()
                                                     }
                                                 }
                                             }
-                                            "notification_history" -> {
-                                                runCatching {
-                                                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                                                }
-                                            }
-                                            "usage_access" -> {
-                                                runCatching {
-                                                    context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                                                }
-                                            }
-                                            "notifications" -> {
-                                                context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-                                            }
+                                            "notification_history" -> openSettingsWithFallback(
+                                                context,
+                                                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
+                                            )
+                                            "usage_access" -> openSettingsWithFallback(
+                                                context,
+                                                Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
+                                            )
+                                            "notifications" -> openSettingsWithFallback(
+                                                context,
+                                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+                                            )
                                             "root" -> pushRoute(AppRoute.SystemEnhance)
                                         }
                                     }
@@ -833,7 +1042,26 @@ fun AgentAppRoot(
                         SpeechOssScreen(onBack = ::popRoute)
                     }
                     entry<AppRoute.AppearanceSettings>(swipeDismiss = activeSwipeDismiss) {
-                        AppearanceSettingsScreen(onBack = ::popRoute)
+                        AppearanceSettingsScreen(
+                            onBack = ::popRoute,
+                            onOpenAppIconSettings = { pushRoute(AppRoute.AppIconSettings) },
+                        )
+                    }
+                    entry<AppRoute.AppIconSettings>(swipeDismiss = activeSwipeDismiss) {
+                        AppIconSettingsScreen(onBack = ::popRoute)
+                    }
+                    entry<AppRoute.TokenUsage>(swipeDismiss = activeSwipeDismiss) {
+                        TokenUsageScreen(onBack = ::popRoute)
+                    }
+                    entry<AppRoute.SelfHelpDoctor>(swipeDismiss = activeSwipeDismiss) {
+                        SelfHelpDoctorScreen(
+                            onStartDoctorDiagnosis = { prompt ->
+                                createConversation()
+                                requestExecutionNotifications()
+                                agentState.sendCurrentMessage(prompt)
+                            },
+                            onBack = ::popRoute,
+                        )
                     }
                     entry<AppRoute.DataBackup>(swipeDismiss = activeSwipeDismiss) {
                         DataBackupScreen(
@@ -969,16 +1197,26 @@ fun AgentAppRoot(
                     entry<AppRoute.ModelProviderDetail>(swipeDismiss = activeSwipeDismiss) { route ->
                         ModelProviderDetailScreen(
                             providerId = route.providerId,
+                            onNavigate = { target -> pushRoute(target) },
                             onBack = ::popRoute
                         )
                     }
                     entry<AppRoute.ModelProviderNew>(swipeDismiss = activeSwipeDismiss) { route ->
                         ModelProviderDetailScreen(
                             newType = route.providerType,
+                            onNavigate = { target -> pushRoute(target) },
                             onBack = ::popRoute
                         )
                     }
+                    entry<AppRoute.ModelEditor>(swipeDismiss = activeSwipeDismiss) { route ->
+                        ProviderModelEditScreen(
+                            providerId = route.providerId,
+                            modelId = route.modelId,
+                            onBack = ::popRoute,
+                        )
+                    }
             }
+        }
         }
     }
 
@@ -1148,6 +1386,207 @@ fun AgentAppRoot(
             },
         )
     }
+
+    val activeCrash = unreadCrash ?: retainedCrash
+    GlassDialog(
+        show = unreadCrash != null,
+        backdrop = sceneBackdrop,
+        title = stringResource(R.string.crash_resume_dialog_title),
+        summary = activeCrash?.let { summary ->
+            stringResource(R.string.crash_resume_dialog_summary, summary.headline)
+        },
+        onDismissRequest = {
+            CrashReportStore.markUnreadCrashHandled(context)
+            unreadCrash = null
+        },
+        onDismissFinished = { if (unreadCrash == null) retainedCrash = null },
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextButton(
+                    text = stringResource(R.string.crash_action_copy),
+                    onClick = {
+                        val report = activeCrash ?: return@TextButton
+                        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
+                            ClipData.newPlainText("Eta Flat Crash Report", report.reportText),
+                        )
+                        Toast.makeText(
+                            context.applicationContext,
+                            context.getString(R.string.crash_copied_toast),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                        CrashReportStore.markUnreadCrashHandled(context)
+                        unreadCrash = null
+                    },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = stringResource(R.string.crash_action_share),
+                    onClick = {
+                        val report = activeCrash ?: return@TextButton
+                        val shareIntent = CrashReportStore.createShareDiagnosticIntent(context, report.reportText)
+                        if (shareIntent != null) {
+                            runCatching {
+                                context.startActivity(
+                                    Intent.createChooser(shareIntent, context.getString(R.string.crash_action_share)),
+                                )
+                            }.onFailure {
+                                Toast.makeText(
+                                    context.applicationContext,
+                                    context.getString(R.string.crash_share_failed),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        }
+                        CrashReportStore.markUnreadCrashHandled(context)
+                        unreadCrash = null
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            TextButton(
+                text = stringResource(R.string.crash_resume_dismiss),
+                onClick = {
+                    CrashReportStore.markUnreadCrashHandled(context)
+                    unreadCrash = null
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+
+    val activeEditor = projectEditorRequest
+    ProjectEditorSheet(
+        show = activeEditor != null,
+        editingProject = activeEditor?.editingProject,
+        onDismiss = { projectEditorRequest = null },
+        onSave = { draft ->
+            val request = projectEditorRequest
+            projectEditorRequest = null
+            if (request == null) return@ProjectEditorSheet
+            val editing = request.editingProject
+            if (editing == null) {
+                agentState.createProject(
+                    name = draft.name,
+                    workingDirKind = draft.workingDirKind,
+                    workingDirPath = draft.workingDirPath,
+                    createDirIfMissing = draft.createDirIfMissing,
+                    openAfterCreate = request.openAfterCreate,
+                    moveConversationIds = request.moveConversationIdsAfterCreate,
+                    onCreated = { created ->
+                        if (request.openAfterCreate) {
+                            navigator.popToHome()
+                            conversationPaneOpen = false
+                        }
+                        if (request.moveConversationIdsAfterCreate.isNotEmpty()) {
+                            Toast.makeText(
+                                context,
+                                resources.getString(R.string.project_moved_toast, created.name),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                        request.onCompleted()
+                    },
+                )
+            } else {
+                agentState.updateProject(
+                    project = editing.copy(
+                        name = draft.name,
+                        workingDirKind = draft.workingDirKind,
+                        workingDirPath = draft.workingDirPath,
+                    ),
+                    createDirIfMissing = draft.createDirIfMissing,
+                )
+                request.onCompleted()
+            }
+        },
+    )
+
+    val activeMove = moveToProjectRequest
+    val moveCurrentProjectId = activeMove?.conversations
+        ?.map { it.projectId }
+        ?.distinct()
+        ?.singleOrNull()
+    val moveCanRemove = activeMove?.conversations?.any { it.projectId != null } == true
+    MoveToProjectSheet(
+        show = activeMove != null,
+        projects = agentState.conversationPaneState.projects,
+        currentProjectId = moveCurrentProjectId,
+        canRemoveFromProject = moveCanRemove,
+        onDismiss = { moveToProjectRequest = null },
+        onSelectProject = { targetProjectId ->
+            val request = moveToProjectRequest
+            moveToProjectRequest = null
+            if (request == null) return@MoveToProjectSheet
+            val ids = request.conversations.map { it.id }
+            agentState.moveConversationsToProject(ids, targetProjectId)
+            val targetName = agentState.projects.firstOrNull { it.id == targetProjectId }?.name
+            if (!targetName.isNullOrBlank()) {
+                Toast.makeText(
+                    context,
+                    resources.getString(R.string.project_moved_toast, targetName),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            request.onCompleted()
+        },
+        onRemoveFromProject = {
+            val request = moveToProjectRequest
+            moveToProjectRequest = null
+            if (request == null) return@MoveToProjectSheet
+            val ids = request.conversations.map { it.id }
+            agentState.moveConversationsToProject(ids, null)
+            Toast.makeText(
+                context,
+                resources.getString(R.string.project_removed_toast),
+                Toast.LENGTH_SHORT,
+            ).show()
+            request.onCompleted()
+        },
+        onCreateProjectAndMove = {
+            val request = moveToProjectRequest
+            moveToProjectRequest = null
+            if (request == null) return@MoveToProjectSheet
+            projectEditorRequest = ProjectEditorRequest(
+                editingProject = null,
+                openAfterCreate = false,
+                moveConversationIdsAfterCreate = request.conversations.map { it.id },
+                onCompleted = request.onCompleted,
+            )
+        },
+    )
+
+    var retainedProjectDelete by remember { mutableStateOf<Project?>(null) }
+    projectDeleteTarget?.let { retainedProjectDelete = it }
+    GlassDialog(
+        show = projectDeleteTarget != null,
+        backdrop = sceneBackdrop,
+        title = retainedProjectDelete?.let {
+            stringResource(R.string.project_delete_confirm_title, it.name)
+        }.orEmpty(),
+        summary = stringResource(R.string.project_delete_confirm_message),
+        onDismissRequest = { projectDeleteTarget = null },
+        onDismissFinished = { if (projectDeleteTarget == null) retainedProjectDelete = null },
+    ) {
+        DialogActions(
+            confirmText = stringResource(R.string.action_delete),
+            destructive = true,
+            onCancel = { projectDeleteTarget = null },
+            onConfirm = {
+                retainedProjectDelete?.let { project ->
+                    agentState.deleteProject(project.id)
+                }
+                projectDeleteTarget = null
+            },
+        )
+    }
 }
 
 private val CorePermissionAttentionIds = setOf(
@@ -1157,7 +1596,53 @@ private val CorePermissionAttentionIds = setOf(
     "notifications",
 )
 
+private data class ProjectEditorRequest(
+    val editingProject: Project?,
+    val openAfterCreate: Boolean = true,
+    val moveConversationIdsAfterCreate: List<String> = emptyList(),
+    val onCompleted: () -> Unit = {},
+)
+
+private data class MoveToProjectRequest(
+    val conversations: List<ConversationSummaryUi>,
+    val onCompleted: () -> Unit,
+)
+
 private data class MessageMutationTarget(
     val messageId: String,
     val laterTurnCount: Int,
 )
+
+private fun shellSingleQuote(value: String): String =
+    "'" + value.replace("'", "'\"'\"'") + "'"
+
+private fun openSettingsWithFallback(
+    context: android.content.Context,
+    primaryIntent: Intent,
+) {
+    val launched = runCatching {
+        context.startActivity(primaryIntent)
+        true
+    }.getOrDefault(false)
+    if (!launched) {
+        openAppDetailsSettings(context)
+    }
+}
+
+private fun openAppDetailsSettings(context: android.content.Context) {
+    runCatching {
+        context.startActivity(
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:${context.packageName}"),
+            ),
+        )
+    }.onFailure { throwable ->
+        AndroidAgentLogger.warn("Open app details failed: type=${throwable.safeLogType()}")
+        Toast.makeText(
+            context.applicationContext,
+            context.getString(R.string.permission_open_settings_failed),
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+}

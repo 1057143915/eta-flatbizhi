@@ -30,6 +30,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -191,7 +192,6 @@ internal object ScheduledTaskRunner {
         // 未开启「运行时显示进度通知」且设备具备免 FGS 后台网络豁免（电池无限制 / Root / 前台）时，
         // 跳过 AgentExecutionService，仅持有有界 WakeLock 与绑定服务，实现运行时 0 通知静默执行。
         val leaseId = "scheduled:$runId"
-        val executionJobHolder = arrayOfNulls<ActiveExecution>(1)
         val allowBoundFallback = RootAccess.isGranted
         val needForegroundLease = task.showRunningNotification || !canRunSilentlyWithoutForegroundService(context)
         if (needForegroundLease) {
@@ -220,8 +220,8 @@ internal object ScheduledTaskRunner {
         ) * 1000L
         val wakeLock = acquireBoundedWakeLock(context, timeoutMs + 30_000L)
 
-        val job = scope.launch {
-            val execution = executionJobHolder[0]
+        lateinit var active: ActiveExecution
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 executeInternal(
                     context = context,
@@ -232,7 +232,7 @@ internal object ScheduledTaskRunner {
                     startedAt = startedAt,
                     advanceSchedule = advanceSchedule,
                     timeoutMs = timeoutMs,
-                    execution = execution,
+                    execution = active,
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -267,14 +267,13 @@ internal object ScheduledTaskRunner {
                 }
             } finally {
                 ScheduledTaskRunReportRegistry.clear(runId)
-                activeByTaskId.remove(task.id)
+                activeByTaskId.remove(task.id, active)
                 publishActiveTasks()
                 if (needForegroundLease) AgentExecutionService.release(leaseId)
                 releaseWakeLockSafely(wakeLock)
             }
         }
-        val active = ActiveExecution(taskId = task.id, runId = runId, job = job)
-        executionJobHolder[0] = active
+        active = ActiveExecution(taskId = task.id, runId = runId, job = job)
         val previous = activeByTaskId.putIfAbsent(task.id, active)
         if (previous != null) {
             job.cancel()
@@ -283,6 +282,15 @@ internal object ScheduledTaskRunner {
             return false
         }
         publishActiveTasks()
+        if (advanceSchedule) {
+            ScheduledTaskRepository.advanceScheduleOnDispatch(
+                task = task,
+                scheduledForAt = scheduledForAt ?: startedAt,
+                nowMs = startedAt,
+                context = context,
+            )
+        }
+        job.start()
         return true
     }
 
@@ -395,10 +403,24 @@ internal object ScheduledTaskRunner {
                 AgentRuntimeClient(context, AndroidAgentLogger).cancelRun(runId)
             }
         }
-        val runResult = try {
+        val runOutcome = try {
             AgentRuntimeClient(context, AndroidAgentLogger).run(request) { _ -> }
         } finally {
             watchdog.cancel()
+        }
+        val runResult = when (runOutcome) {
+            is AgentRuntimeClient.RunOutcome.Completed -> runOutcome.result
+            AgentRuntimeClient.RunOutcome.Detached -> {
+                // 定时任务执行器自身持有运行记录与看门狗，等待意外中断时显式取消孤儿运行，保持库与 Runtime 一致。
+                runCatching { AgentRuntimeClient(context, AndroidAgentLogger).cancelRun(runId) }
+                AgentRuntimeWire.RunResult(
+                    runId = runId,
+                    ok = false,
+                    content = "",
+                    error = context.getString(R.string.runtime_err_wait_interrupted),
+                    contextSnapshotRef = runId,
+                )
+            }
         }
 
         val finishedAt = System.currentTimeMillis()
@@ -511,6 +533,9 @@ internal object ScheduledTaskRunner {
 
     private suspend fun resolveTaskModelConfig(task: ScheduledTask): AgentModelClient.ModelConfig? {
         val base = RuntimeConfigRepository.runtimeConfigFor(task.modelId) ?: return null
+        val inspectCfg = io.github.mangi.eta.agent.inspect.AppInspectConfig.fromPreferences(
+            Prefs.localAgentPreferences(),
+        )
         return applyTaskPolicyToModelConfig(
             base = base,
             task = task,
@@ -521,6 +546,9 @@ internal object ScheduledTaskRunner {
             globalDeviceSensitiveReadTools = Prefs.isEnabled(Prefs.Keys.AGENT_DEVICE_SENSITIVE_READ_TOOLS),
             globalDeviceSensitiveActionTools = Prefs.isEnabled(Prefs.Keys.AGENT_DEVICE_SENSITIVE_ACTION_TOOLS),
             globalSubagentTools = Prefs.isEnabled(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
+            globalAppInspectTools = inspectCfg.enabled,
+            globalAppInspectAdvanced = inspectCfg.enabled &&
+                inspectCfg.effectiveTier == io.github.mangi.eta.agent.inspect.AppInspectTier.ADVANCED,
         )
     }
 
@@ -540,6 +568,8 @@ internal object ScheduledTaskRunner {
         globalDeviceSensitiveReadTools: Boolean,
         globalDeviceSensitiveActionTools: Boolean,
         globalSubagentTools: Boolean,
+        globalAppInspectTools: Boolean = false,
+        globalAppInspectAdvanced: Boolean = false,
     ): AgentModelClient.ModelConfig {
         val explicitEffort = task.resolvedReasoningEffort
         val capabilities = base.reasoningCapabilities
@@ -561,6 +591,8 @@ internal object ScheduledTaskRunner {
                 (task.capabilities.deviceReadTools || task.capabilities.deviceActionTools),
             deviceSensitiveReadTools = globalDeviceSensitiveReadTools && task.capabilities.deviceReadTools,
             deviceSensitiveActionTools = globalDeviceSensitiveActionTools && task.capabilities.deviceActionTools,
+            appInspectTools = globalAppInspectTools,
+            appInspectAdvanced = globalAppInspectTools && globalAppInspectAdvanced,
             subagentTools = globalSubagentTools,
         )
     }

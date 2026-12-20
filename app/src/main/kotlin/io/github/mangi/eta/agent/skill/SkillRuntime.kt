@@ -175,7 +175,7 @@ private class BuiltinSkillAssetStore(
             if (!isSafeBuiltinSkillInstallation(targetDir)) {
                 installBuiltinInternal(builtin)
             } else {
-                syncBuiltinSkillFileIfChanged(builtin, targetDir)
+                syncBuiltinSkillDirectoryIfChanged(context.assets, builtin.assetPath, targetDir)
             }
             if (entry?.source == BUILTIN_SOURCE && entry.installState == INSTALL_STATE_INSTALLED) {
                 return@forEach
@@ -190,14 +190,28 @@ private class BuiltinSkillAssetStore(
         if (changed) registryStore.write(registry)
     }
 
-    private fun syncBuiltinSkillFileIfChanged(builtin: BuiltinSkillAsset, targetDir: File) {
-        val assetBytes = runCatching {
-            context.assets.open("${builtin.assetPath}/SKILL.md").use { it.readBytes() }
-        }.getOrNull() ?: return
-        val localFile = File(targetDir, "SKILL.md")
-        val localBytes = runCatching { localFile.readBytes() }.getOrNull()
-        if (localBytes == null || !localBytes.contentEquals(assetBytes)) {
-            localFile.writeBytes(assetBytes)
+    private fun syncBuiltinSkillDirectoryIfChanged(
+        assetManager: AssetManager,
+        assetPath: String,
+        target: File,
+    ) {
+        val children = runCatching { assetManager.list(assetPath).orEmpty() }.getOrNull().orEmpty()
+        if (children.isEmpty()) {
+            val assetBytes = runCatching {
+                assetManager.open(assetPath).use { it.readBytes() }
+            }.getOrNull() ?: return
+            if (Files.isSymbolicLink(target.toPath())) return
+            val localBytes = runCatching { target.readBytes() }.getOrNull()
+            if (localBytes == null || !localBytes.contentEquals(assetBytes)) {
+                target.parentFile?.mkdirs()
+                target.writeBytes(assetBytes)
+            }
+            return
+        }
+        if (Files.isSymbolicLink(target.toPath())) return
+        if (!target.exists()) target.mkdirs()
+        children.forEach { child ->
+            syncBuiltinSkillDirectoryIfChanged(assetManager, "$assetPath/$child", File(target, child))
         }
     }
 

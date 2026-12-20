@@ -15,6 +15,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,9 +46,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.Path
 import top.yukonga.miuix.kmp.squircle.addSquircleRect
-import top.yukonga.miuix.kmp.basic.IconButton
 import androidx.compose.material.icons.rounded.ContentCopy
 import kotlinx.coroutines.launch
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.ui.graphics.graphicsLayer
@@ -154,65 +156,119 @@ internal fun AgentOverlayGlow(
     val pausedAccent = overlayPhaseAccent(AgentOverlayPhase.PAUSED)
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
-    val reveal by animateFloatAsState(if (shown) 1f else 0f, tween(420), label = "edge_reveal")
+    val revealState = animateFloatAsState(if (shown) 1f else 0f, tween(420), label = "edge_reveal")
 
-    val rotation = if (running) {
+    val rotationState = if (running) {
         val transition = rememberInfiniteTransition(label = "edge_light")
         transition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart),
             label = "edge_rotation",
-        ).value
-    } else 0f
+        )
+    } else null
 
+    val drawCache = remember { EdgeGlowDrawCache() }
+
+    // 旋转角与显现进度仅在 drawBehind 绘制阶段读取，零组合期重组且每帧零对象分配。
     Box(
         modifier = Modifier.fillMaxSize().drawBehind {
-            val density = this.density
-            val inset = 1.5f * density
-            // 光带沿屏幕轮廓的连续曲线走：路径向内收 inset，转角同步减小，保证与屏幕边缘等距。
-            val edge = Path().apply {
-                addSquircleRect(
-                    width = size.width - inset * 2,
-                    height = size.height - inset * 2,
-                    cornerRadius = (corners.radius - inset).coerceAtLeast(0f),
-                )
-                translate(Offset(inset, inset))
-            }.asAndroidPath()
+            val reveal = revealState.value
+            if (reveal <= 0.001f) return@drawBehind
+            drawCache.ensurePrepared(
+                width = size.width,
+                height = size.height,
+                cornerRadius = corners.radius,
+                density = density,
+            )
+            val edge = drawCache.edgePath ?: return@drawBehind
             drawIntoCanvas { canvas ->
                 if (!running) {
-                    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                        style = android.graphics.Paint.Style.STROKE
-                        strokeWidth = 3f * density
-                        color = pausedAccent.copy(alpha = 0.55f * reveal).toArgb()
-                    }
-                    canvas.nativeCanvas.drawPath(edge, paint)
+                    drawCache.pausedPaint.color = pausedAccent.copy(alpha = 0.55f * reveal).toArgb()
+                    canvas.nativeCanvas.drawPath(edge, drawCache.pausedPaint)
                     return@drawIntoCanvas
                 }
-                val shader = android.graphics.SweepGradient(
-                    size.width / 2f, size.height / 2f, EdgeLightColors.map { it.toArgb() }.toIntArray(), null,
-                ).apply {
-                    setLocalMatrix(android.graphics.Matrix().apply { setRotate(rotation, size.width / 2f, size.height / 2f) })
-                }
-                // 外层柔光与内层亮线共用同一个旋转渐变，光带看起来是一体流动的。
-                val halo = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                    style = android.graphics.Paint.Style.STROKE
-                    strokeWidth = 14f * density
-                    maskFilter = android.graphics.BlurMaskFilter(12f * density, android.graphics.BlurMaskFilter.Blur.NORMAL)
-                    this.shader = shader
-                    alpha = (0.55f * reveal * 255).toInt()
-                }
-                val line = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                    style = android.graphics.Paint.Style.STROKE
-                    strokeWidth = 3f * density
-                    this.shader = shader
-                    alpha = (0.95f * reveal * 255).toInt()
-                }
-                canvas.nativeCanvas.drawPath(edge, halo)
-                canvas.nativeCanvas.drawPath(edge, line)
+                val rotation = rotationState?.value ?: 0f
+                val shader = drawCache.shader ?: return@drawIntoCanvas
+                drawCache.shaderMatrix.setRotate(rotation, size.width / 2f, size.height / 2f)
+                shader.setLocalMatrix(drawCache.shaderMatrix)
+                drawCache.haloPaint.alpha = (0.55f * reveal * 255f).toInt()
+                drawCache.linePaint.alpha = (0.95f * reveal * 255f).toInt()
+                canvas.nativeCanvas.drawPath(edge, drawCache.haloPaint)
+                canvas.nativeCanvas.drawPath(edge, drawCache.linePaint)
             }
         }
     )
+}
+
+/** 边缘流光绘制缓存：仅在屏幕尺寸、圆角或密度变化时重建 Path/Shader/BlurMaskFilter，避免 120fps 每帧分配。 */
+private class EdgeGlowDrawCache {
+    private var lastWidth = -1f
+    private var lastHeight = -1f
+    private var lastCornerRadius = -1f
+    private var lastDensity = -1f
+
+    var edgePath: android.graphics.Path? = null
+        private set
+    var shader: android.graphics.SweepGradient? = null
+        private set
+    val shaderMatrix = android.graphics.Matrix()
+
+    val pausedPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+    }
+    val haloPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+    }
+    val linePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+    }
+
+    fun ensurePrepared(width: Float, height: Float, cornerRadius: Float, density: Float) {
+        if (width <= 0f || height <= 0f) return
+        val densityChanged = lastDensity != density
+        val geometryChanged = lastWidth != width || lastHeight != height || lastCornerRadius != cornerRadius || densityChanged
+        if (!geometryChanged) return
+
+        lastWidth = width
+        lastHeight = height
+        lastCornerRadius = cornerRadius
+        lastDensity = density
+
+        val inset = 1.5f * density
+        // 光带沿屏幕轮廓的连续曲线走：路径向内收 inset，转角同步减小，保证与屏幕边缘等距。
+        edgePath = Path().apply {
+            addSquircleRect(
+                width = (width - inset * 2f).coerceAtLeast(1f),
+                height = (height - inset * 2f).coerceAtLeast(1f),
+                cornerRadius = (cornerRadius - inset).coerceAtLeast(0f),
+            )
+            translate(Offset(inset, inset))
+        }.asAndroidPath()
+
+        val sweep = android.graphics.SweepGradient(
+            width / 2f,
+            height / 2f,
+            EDGE_LIGHT_ARGB,
+            null,
+        )
+        shader = sweep
+        haloPaint.shader = sweep
+        linePaint.shader = sweep
+        if (densityChanged) {
+            pausedPaint.strokeWidth = 3f * density
+            linePaint.strokeWidth = 3f * density
+            haloPaint.strokeWidth = 14f * density
+            haloPaint.maskFilter = android.graphics.BlurMaskFilter(
+                12f * density,
+                android.graphics.BlurMaskFilter.Blur.NORMAL,
+            )
+        }
+    }
+
+    companion object {
+        private val EDGE_LIGHT_ARGB = EdgeLightColors.map { it.toArgb() }.toIntArray()
+    }
 }
 
 @Composable
@@ -223,8 +279,9 @@ internal fun OverlaySupplementInput(
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val surfaceStyle = rememberAgentOverlaySurfaceStyle()
     val textColor = MiuixTheme.colorScheme.onSurface
-    val fieldBg = MiuixTheme.colorScheme.surfaceContainer
+    val inputShape = RoundedCornerShape(14.dp)
 
     LaunchedEffect(Unit) {
         delay(180)
@@ -240,8 +297,9 @@ internal fun OverlaySupplementInput(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 44.dp, max = 112.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(fieldBg)
+                .clip(inputShape)
+                .background(surfaceStyle.controlFill)
+                .border(0.65.dp, surfaceStyle.controlBorderColor, inputShape)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             contentAlignment = Alignment.TopStart,
         ) {
@@ -358,20 +416,27 @@ internal fun AgentResultCard(
             exit = slideOutVertically(tween(ResultCardExitMs)) { it } + fadeOut(tween(ResultCardExitMs)),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
+            val surfaceStyle = rememberAgentOverlaySurfaceStyle()
             val cardShape = RoundedCornerShape(ResultCardCorner)
-            val cardBg = MiuixTheme.colorScheme.surface
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 420.dp)
                     .graphicsLayer { translationY = settledOffset }
                     .shadow(
-                        elevation = 16.dp,
+                        elevation = surfaceStyle.resultCardShadowElevation,
                         shape = cardShape,
-                        ambientColor = Color.Black.copy(alpha = 0.18f),
+                        ambientColor = surfaceStyle.capsuleShadowColor,
+                        spotColor = surfaceStyle.capsuleShadowColor,
                     )
                     .clip(cardShape)
-                    .background(cardBg, cardShape)
+                    .background(surfaceStyle.resultCardFill, cardShape)
+                    .then(
+                        surfaceStyle.capsuleSheenBrush?.let {
+                            Modifier.background(it, cardShape)
+                        } ?: Modifier,
+                    )
+                    .border(surfaceStyle.capsuleBorderWidth, surfaceStyle.resultCardBorderBrush, cardShape)
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             awaitPointerEvent(PointerEventPass.Initial)
@@ -446,7 +511,7 @@ internal fun AgentResultCard(
                                 .height(28.dp)
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(Color.Transparent, cardBg),
+                                        listOf(Color.Transparent, surfaceStyle.resultCardFill.copy(alpha = 0.96f)),
                                     ),
                                 ),
                         )
@@ -455,6 +520,7 @@ internal fun AgentResultCard(
 
                 ResultCardActions(
                     content = content,
+                    surfaceStyle = surfaceStyle,
                     onOpenEta = onOpenEta,
                     onDone = ::close,
                     hasVirtualDisplayApp = hasVirtualDisplayApp,
@@ -468,6 +534,7 @@ internal fun AgentResultCard(
 @Composable
 private fun ResultCardActions(
     content: String,
+    surfaceStyle: AgentOverlaySurfaceStyle,
     onOpenEta: () -> Unit,
     onDone: () -> Unit,
     hasVirtualDisplayApp: Boolean = false,
@@ -487,15 +554,20 @@ private fun ResultCardActions(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // 复制是图标按钮，主次两个文字按钮分别是"完成"（留在当前应用）与"回到 Eta"或"打开画面"。
-        IconButton(
-            onClick = {
-                clipboard.setText(AnnotatedString(content))
-                copied = true
-            },
-            backgroundColor = MiuixTheme.colorScheme.secondaryContainer,
-            minWidth = 44.dp,
-            minHeight = 44.dp,
-            cornerRadius = 22.dp,
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(surfaceStyle.controlFill, CircleShape)
+                .border(0.6.dp, surfaceStyle.controlBorderColor, CircleShape)
+                .clickable(
+                    role = Role.Button,
+                    onClick = {
+                        clipboard.setText(AnnotatedString(content))
+                        copied = true
+                    },
+                ),
+            contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,

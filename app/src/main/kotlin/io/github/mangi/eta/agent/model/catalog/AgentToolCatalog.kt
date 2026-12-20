@@ -1,7 +1,10 @@
 package io.github.mangi.eta.agent.model.catalog
 
+import io.github.mangi.eta.agent.inspect.AppInspectToolCatalog
 import io.github.mangi.eta.agent.plugin.tool.AgentPluginToolCatalog
+import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
 import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
+import io.github.mangi.eta.agent.tool.AgentConsolidatedTools
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.config.Prefs
 import org.json.JSONArray
@@ -14,6 +17,8 @@ internal object AgentToolCatalog {
         deviceDirectTools: Boolean = true,
         deviceSensitiveReadTools: Boolean = false,
         deviceSensitiveActionTools: Boolean = false,
+        appInspectTools: Boolean = false,
+        appInspectAdvanced: Boolean = false,
         skillGitHubDiscovery: Boolean = false,
         skillGitHubInstall: Boolean = false,
         memoryTools: Boolean = false,
@@ -24,7 +29,11 @@ internal object AgentToolCatalog {
     ): JSONArray =
         capabilities.project(JSONArray().also { tools ->
             AgentTaskListToolCatalog.appendTo(tools)
+            AgentUserQuestionToolCatalog.appendTo(tools)
             AgentContextAppToolCatalog.appendTo(tools)
+            if (appInspectTools) {
+                AppInspectToolCatalog.appendTo(tools, advanced = appInspectAdvanced)
+            }
             AgentGestureToolCatalog.appendTo(tools)
             AgentTextSystemToolCatalog.appendTo(tools)
             AgentDeviceToolCatalog.appendTo(
@@ -57,7 +66,12 @@ internal object AgentToolCatalog {
                     for (index in 0 until projected.length()) {
                         val tool = projected.getJSONObject(index)
                         val name = tool.getJSONObject("function").getString("name")
-                        if (Prefs.isToolEnabledInSet(name, disabledTools)) {
+                        if (!Prefs.isToolEnabledInSet(name, disabledTools)) continue
+                        if (AgentConsolidatedTools.find(name) != null) {
+                            AgentConsolidatedTools.filterTool(tool) { member ->
+                                Prefs.isToolEnabledInSet(member.legacyName, disabledTools)
+                            }?.let(filtered::put)
+                        } else {
                             filtered.put(tool)
                         }
                     }

@@ -7,6 +7,7 @@ import io.github.mangi.eta.agent.context.PersonalSearchTools
 import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentPhoneToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
+import io.github.mangi.eta.agent.tool.AgentConsolidatedTools
 import io.github.mangi.eta.data.model.ReasoningEffort
 import org.json.JSONArray
 
@@ -49,6 +50,13 @@ internal object Prefs {
         const val AGENT_SUBAGENT_ENABLED = "agent_subagent_enabled"
         const val AGENT_VIRTUAL_DISPLAY_ENABLED = "agent_virtual_display_enabled"
         const val AGENT_KEEP_SCREEN_ON_ENABLED = "agent_keep_screen_on_enabled"
+        const val AGENT_APP_INSPECT_ENABLED = "agent_app_inspect_enabled"
+        const val AGENT_APP_INSPECT_TIER = "agent_app_inspect_tier"
+        const val AGENT_APP_INSPECT_ADVANCED_RISK_ACCEPTED = "agent_app_inspect_advanced_risk_accepted"
+        const val AGENT_APP_INSPECT_ALLOW_SECURE_WINDOW = "agent_app_inspect_allow_secure_window"
+        const val AGENT_APP_INSPECT_REDACT_SENSITIVE_FIELDS = "agent_app_inspect_redact_sensitive_fields"
+        const val AGENT_APP_INSPECT_BLOCKED_PACKAGES_JSON = "agent_app_inspect_blocked_packages_json"
+        const val AGENT_APP_INSPECT_ALLOWED_PACKAGES_JSON = "agent_app_inspect_allowed_packages_json"
         const val AGENT_RUNTIME_CONFIG_JSON = "agent_runtime_config_json"
         const val AGENT_DISABLED_TOOLS_JSON = "agent_disabled_tools_json"
 
@@ -68,6 +76,10 @@ internal object Prefs {
             AGENT_SUBAGENT_ENABLED to true,
             AGENT_VIRTUAL_DISPLAY_ENABLED to true,
             AGENT_KEEP_SCREEN_ON_ENABLED to true,
+            AGENT_APP_INSPECT_ENABLED to false,
+            AGENT_APP_INSPECT_ADVANCED_RISK_ACCEPTED to false,
+            AGENT_APP_INSPECT_ALLOW_SECURE_WINDOW to false,
+            AGENT_APP_INSPECT_REDACT_SENSITIVE_FIELDS to true,
         )
 
         /** 由 Eta Runtime 最终裁决、不要求 Xposed 框架在线的开关。 */
@@ -82,6 +94,16 @@ internal object Prefs {
             AGENT_SUBAGENT_ENABLED,
             AGENT_VIRTUAL_DISPLAY_ENABLED,
             AGENT_KEEP_SCREEN_ON_ENABLED,
+            AGENT_APP_INSPECT_ENABLED,
+            AGENT_APP_INSPECT_ADVANCED_RISK_ACCEPTED,
+            AGENT_APP_INSPECT_ALLOW_SECURE_WINDOW,
+            AGENT_APP_INSPECT_REDACT_SENSITIVE_FIELDS,
+        )
+
+        val LOCAL_AGENT_STRING_DEFAULTS: Map<String, String> = mapOf(
+            AGENT_APP_INSPECT_TIER to "standard",
+            AGENT_APP_INSPECT_BLOCKED_PACKAGES_JSON to "[]",
+            AGENT_APP_INSPECT_ALLOWED_PACKAGES_JSON to "[]",
         )
     }
 
@@ -131,6 +153,14 @@ internal object Prefs {
     fun getString(key: String): String {
         return remote?.getString(key, "") ?: ""
     }
+
+    fun getLocalString(
+        key: String,
+        defaultValue: String = Keys.LOCAL_AGENT_STRING_DEFAULTS[key].orEmpty(),
+        preferences: SharedPreferences? = localAgent ?: remote,
+    ): String = runCatching {
+        preferences?.getString(key, defaultValue)
+    }.getOrNull() ?: defaultValue
 
     fun defaultReasoningEffort(
         preferences: SharedPreferences? = localAgent ?: remote,
@@ -234,6 +264,18 @@ internal object Prefs {
                 updateLocal = true
             }
         }
+        Keys.LOCAL_AGENT_STRING_DEFAULTS.forEach { (key, defaultValue) ->
+            when {
+                local.contains(key) -> {
+                    remoteEditor.putString(key, local.getString(key, defaultValue) ?: defaultValue)
+                    updateRemote = true
+                }
+                remotePreferences.contains(key) -> {
+                    localEditor.putString(key, remotePreferences.getString(key, defaultValue) ?: defaultValue)
+                    updateLocal = true
+                }
+            }
+        }
         if (updateLocal) localEditor.commit()
         if (updateRemote) runCatching { remoteEditor.commit() }
     }
@@ -246,9 +288,12 @@ internal object Prefs {
         "input_text", "replace_text", "clear_text", "paste_text" -> "type_text"
         "wait", "wait_for_package" -> "wait_for_text"
         "browser_read", "browser_interact", "browser_screenshot" -> "browser_use"
-        "search_coloros_notes" -> "search_notes"
-        "search_coloros_memories" -> "search_system_memories"
-        else -> PersonalSearchTools.canonical(toolName)
+        "search_coloros_notes" -> AgentConsolidatedTools.parentOf("search_notes")?.name ?: "search_notes"
+        "search_coloros_memories" -> AgentConsolidatedTools.parentOf("search_system_memories")?.name ?: "search_system_memories"
+        else -> {
+            val canonical = PersonalSearchTools.canonical(toolName)
+            AgentConsolidatedTools.parentOf(canonical)?.name ?: canonical
+        }
     }
 
     fun disabledTools(preferences: SharedPreferences? = localAgent ?: remote): Set<String> {
@@ -270,13 +315,33 @@ internal object Prefs {
     fun isToolEnabledInSet(toolName: String, disabled: Set<String>): Boolean {
         if (disabled.isEmpty()) return true
         val canonical = canonicalToolSwitchId(toolName)
-        return toolName !in disabled && canonical !in disabled
+        if (toolName in disabled || canonical in disabled) return false
+        val legacyChildren = AgentConsolidatedTools.legacyToolNamesFor(canonical)
+        if (legacyChildren.isNotEmpty() && legacyChildren.all { it in disabled }) return false
+        return true
     }
 
     fun isToolEnabled(
         toolName: String,
         preferences: SharedPreferences? = localAgent ?: remote,
     ): Boolean = isToolEnabledInSet(toolName, disabledTools(preferences))
+
+    fun applyToolToggle(
+        current: Set<String>,
+        toolNames: Collection<String>,
+        enabled: Boolean,
+    ): Set<String> = current.toMutableSet().apply {
+        toolNames.forEach { rawName ->
+            val canonical = canonicalToolSwitchId(rawName)
+            if (enabled) {
+                remove(rawName)
+                remove(canonical)
+                removeAll(AgentConsolidatedTools.legacyToolNamesFor(canonical))
+            } else {
+                add(canonical)
+            }
+        }
+    }
 
     fun setToolEnabled(
         toolName: String,
@@ -290,16 +355,7 @@ internal object Prefs {
         service: XposedService? = null,
     ): Boolean {
         val local = localAgent ?: return false
-        val updated = disabledTools(local).toMutableSet()
-        toolNames.forEach { rawName ->
-            val canonical = canonicalToolSwitchId(rawName)
-            if (enabled) {
-                updated -= rawName
-                updated -= canonical
-            } else {
-                updated += canonical
-            }
-        }
+        val updated = applyToolToggle(disabledTools(local), toolNames, enabled)
         val encoded = JSONArray(updated.sorted()).toString()
         val editor = local.edit().putString(Keys.AGENT_DISABLED_TOOLS_JSON, encoded)
         LEGACY_TOOL_GROUP_KEYS.forEach { key ->

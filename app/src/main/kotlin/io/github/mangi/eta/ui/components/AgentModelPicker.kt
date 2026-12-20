@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -72,12 +73,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.ChatBackgroundType
+import io.github.mangi.eta.data.model.ChatChromeStyle
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
 import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
 import io.github.mangi.eta.ui.components.chat.shell.LocalChatShellMode
 import io.github.mangi.eta.ui.components.chat.shell.rememberFlatChatPalette
+import io.github.mangi.eta.ui.components.chat.shell.resolveFlatChromeBorderBrush
+import io.github.mangi.eta.ui.components.chat.shell.resolveFlatChromeFillAlpha
 import io.github.mangi.eta.ui.model.AgentModelOptionUi
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
 import io.github.mangi.eta.ui.model.filterGroups
@@ -106,6 +110,7 @@ import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -156,22 +161,41 @@ internal fun AgentTopBarChatHeader(
     val chevronColor = ink.copy(alpha = if (isDark) 0.46f else 0.42f)
     val interactionSource = remember { MutableInteractionSource() }
     val pageBackdrop = LocalGlassPageBackdrop.current
-    val useImageWallpaperPill = LocalChatShellMode.current == ChatShellMode.FlatMinimal &&
-        LocalAppearanceSettings.current.chatBackground.type == ChatBackgroundType.CUSTOM_IMAGE
-    val flatPalette = if (useImageWallpaperPill) rememberFlatChatPalette() else null
-    val wallpaperPillShape = RoundedCornerShape(22.dp)
-    val wallpaperPillModifier = if (flatPalette != null) {
+    val appearance = LocalAppearanceSettings.current
+    val chatBg = appearance.chatBackground
+    val isFlatMode = LocalChatShellMode.current == ChatShellMode.FlatMinimal
+    val useLiquidGlassPill = isFlatMode &&
+        appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS &&
+        pageBackdrop != null &&
+        isRuntimeShaderSupported()
+    val hasCustomBg = isFlatMode && chatBg.type != ChatBackgroundType.NONE
+    val useFloatingTitleShadow = isFlatMode && !useLiquidGlassPill && chatBg.type == ChatBackgroundType.CUSTOM_IMAGE
+    val headerTextShadow = if (useFloatingTitleShadow) {
+        Shadow(
+            color = if (isDark) Color.Black.copy(alpha = 0.50f) else Color.White.copy(alpha = 0.72f),
+            blurRadius = 8f,
+        )
+    } else {
+        null
+    }
+    val liquidPillShape = remember { GlassShape(22.dp) }
+    val headerPillModifier = if (useLiquidGlassPill) {
         Modifier
-            .shadow(
-                elevation = if (flatPalette.isDark) 2.dp else 4.dp,
-                shape = wallpaperPillShape,
-                ambientColor = flatPalette.shadowColor,
-                spotColor = flatPalette.shadowColor,
+            .clip(RoundedCornerShape(22.dp))
+            .glassPanel(
+                backdrop = pageBackdrop,
+                shape = liquidPillShape,
+                style = GlassDefaults.style(isDark),
+                material = GlassMaterials.puredThinGlass(isDark),
+                stroke = GlassEdgeStrokes.forTheme(
+                    isDark = isDark,
+                    light = GlassEdgeStrokes.SmallLight,
+                    dark = GlassEdgeStrokes.SmallDark,
+                ),
+                shadow = GlassShadows.Float,
+                shading = false,
             )
-            .clip(wallpaperPillShape)
-            .background(flatPalette.surfaceElevated.copy(alpha = 0.88f), wallpaperPillShape)
-            .border(0.5.dp, flatPalette.borderSubtle, wallpaperPillShape)
-            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .padding(horizontal = 14.dp, vertical = 5.dp)
     } else {
         Modifier
     }
@@ -198,7 +222,7 @@ internal fun AgentTopBarChatHeader(
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = wallpaperPillModifier,
+                    modifier = headerPillModifier,
                 ) {
                     Box(
                         modifier = Modifier
@@ -249,6 +273,7 @@ internal fun AgentTopBarChatHeader(
                                 fontSize = 15.5.sp,
                                 lineHeight = 19.sp,
                                 fontWeight = FontWeight.SemiBold,
+                                shadow = headerTextShadow,
                             ),
                             color = MiuixTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -260,21 +285,45 @@ internal fun AgentTopBarChatHeader(
                             textColor = subtitleColor,
                             chevronColor = chevronColor,
                             showChevron = enabled,
+                            textShadow = headerTextShadow,
                         )
                     }
                 }
             }
 
             !conversationTitle.isNullOrBlank() -> {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .then(wallpaperPillModifier)
+                val pillCorner = if (useLiquidGlassPill) 22.dp else 12.dp
+                val pillContainerModifier = if (useLiquidGlassPill) {
+                    Modifier
                         .glassPopupAnchor(
                             anchor = popupAnchor,
-                            cornerRadius = if (useImageWallpaperPill) 22.dp else 12.dp,
+                            cornerRadius = pillCorner,
                         )
-                        .clip(RoundedCornerShape(if (useImageWallpaperPill) 22.dp else 12.dp))
+                        .clip(RoundedCornerShape(pillCorner))
+                        .glassPanel(
+                            backdrop = pageBackdrop,
+                            shape = liquidPillShape,
+                            style = GlassDefaults.style(isDark),
+                            material = GlassMaterials.puredThinGlass(isDark),
+                            stroke = GlassEdgeStrokes.forTheme(
+                                isDark = isDark,
+                                light = GlassEdgeStrokes.SmallLight,
+                                dark = GlassEdgeStrokes.SmallDark,
+                            ),
+                            shadow = GlassShadows.Float,
+                            shading = false,
+                        )
+                } else {
+                    Modifier
+                        .glassPopupAnchor(
+                            anchor = popupAnchor,
+                            cornerRadius = pillCorner,
+                        )
+                        .clip(RoundedCornerShape(pillCorner))
+                }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = pillContainerModifier
                         .glassPress(interactionSource, enabled = enabled)
                         .clickable(
                             interactionSource = interactionSource,
@@ -285,8 +334,8 @@ internal fun AgentTopBarChatHeader(
                         )
                         .semantics { contentDescription = switchModelDescription }
                         .padding(
-                            horizontal = if (useImageWallpaperPill) 2.dp else 10.dp,
-                            vertical = if (useImageWallpaperPill) 0.dp else 3.dp,
+                            horizontal = if (useLiquidGlassPill) 18.dp else 10.dp,
+                            vertical = if (useLiquidGlassPill) 5.dp else 3.dp,
                         ),
                 ) {
                     Text(
@@ -295,6 +344,7 @@ internal fun AgentTopBarChatHeader(
                             fontSize = 15.5.sp,
                             lineHeight = 19.sp,
                             fontWeight = FontWeight.SemiBold,
+                            shadow = headerTextShadow,
                         ),
                         color = MiuixTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -306,16 +356,29 @@ internal fun AgentTopBarChatHeader(
                         textColor = subtitleColor,
                         chevronColor = chevronColor,
                         showChevron = enabled,
+                        textShadow = headerTextShadow,
                     )
                 }
             }
 
             else -> {
                 val pillShape = GlassShape(20.dp)
-                val capsuleModifier = Modifier
-                    .heightIn(min = 40.dp)
-                    .glassPress(interactionSource, enabled = enabled)
-                    .glassPanel(
+                val emptyCapsuleBgModifier = if (!useLiquidGlassPill && hasCustomBg) {
+                    val palette = rememberFlatChatPalette()
+                    val fillColor = palette.surfaceElevated.copy(alpha = resolveFlatChromeFillAlpha(chatBg, palette.isDark))
+                    val shadowColor = palette.shadowColor.copy(alpha = palette.shadowColor.alpha * 0.5f)
+                    Modifier
+                        .shadow(
+                            elevation = if (palette.isDark) 1.dp else 1.5.dp,
+                            shape = CircleShape,
+                            ambientColor = shadowColor,
+                            spotColor = shadowColor,
+                        )
+                        .clip(CircleShape)
+                        .background(fillColor, CircleShape)
+                        .border(0.75.dp, resolveFlatChromeBorderBrush(palette, hasCustomBg = true), CircleShape)
+                } else {
+                    Modifier.glassPanel(
                         backdrop = pageBackdrop,
                         shape = pillShape,
                         style = GlassDefaults.style(isDark),
@@ -331,6 +394,11 @@ internal fun AgentTopBarChatHeader(
                             .clip(CircleShape)
                             .background(GlassTopAppBarDefaults.buttonFill()),
                     )
+                }
+                val capsuleModifier = Modifier
+                    .heightIn(min = 40.dp)
+                    .glassPress(interactionSource, enabled = enabled)
+                    .then(emptyCapsuleBgModifier)
                     .padding(start = 13.dp, end = if (enabled) 10.dp else 14.dp, top = 8.dp, bottom = 8.dp)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -639,6 +707,7 @@ private fun ModelSubtitleRow(
     textColor: Color,
     chevronColor: Color,
     showChevron: Boolean,
+    textShadow: Shadow? = null,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -655,6 +724,7 @@ private fun ModelSubtitleRow(
             style = MiuixTheme.textStyles.footnote2.copy(
                 fontSize = 11.5.sp,
                 lineHeight = 14.sp,
+                shadow = textShadow,
             ),
             color = textColor,
             maxLines = 1,

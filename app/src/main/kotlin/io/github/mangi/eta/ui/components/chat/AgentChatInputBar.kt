@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -45,10 +46,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
@@ -63,6 +73,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -91,10 +102,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import io.github.mangi.eta.R
+import io.github.mangi.eta.data.model.ChatBackgroundType
+import io.github.mangi.eta.data.model.ChatChromeStyle
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
 import io.github.mangi.eta.ui.components.chat.shell.LocalChatShellMode
 import io.github.mangi.eta.ui.components.chat.shell.flatInputContainer
@@ -171,6 +187,7 @@ internal fun AgentChatInputBar(
     onReasoningEffortChange: (ReasoningEffort) -> Unit,
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
+    onOpenTokenUsageDashboard: () -> Unit = {},
     onSubmit: (String) -> Unit,
     onInterruptAndSubmit: (String) -> Unit = onSubmit,
     onSteerQueuedMessage: (String) -> Unit = {},
@@ -185,6 +202,7 @@ internal fun AgentChatInputBar(
     onRemoveFileReference: (String) -> Unit,
     onCancelMessageEdit: () -> Unit,
     glassBackdrop: Backdrop? = null,
+    placeholderOverride: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
@@ -364,24 +382,48 @@ internal fun AgentChatInputBar(
 
         val flatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
         val flatPalette = if (flatShell) rememberFlatChatPalette() else null
+        val appearance = LocalAppearanceSettings.current
+        val useLiquidGlassInput = flatPalette != null &&
+            appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS &&
+            glassBackdrop != null &&
+            isRuntimeShaderSupported()
+        val liquidInputShape = remember { GlassShape(26.dp) }
         val focusManager = LocalFocusManager.current
         val density = LocalDensity.current
         var isInputFocused by remember { mutableStateOf(false) }
-        val imeVisible = WindowInsets.ime.getBottom(density) > 0
-        var wasImeVisible by remember { mutableStateOf(false) }
-        LaunchedEffect(imeVisible) {
-            if (wasImeVisible && !imeVisible) {
-                kotlinx.coroutines.delay(80)
-                if (textFieldState.text.isEmpty() &&
-                    pendingImages.isEmpty() &&
-                    pendingFileReferences.isEmpty() &&
-                    quotedMessage == null &&
-                    !isEditingMessage
-                ) {
-                    focusManager.clearFocus()
+        val imeBottomPx = WindowInsets.ime.getBottom(density)
+        val imeTailThresholdPx = remember(density) { with(density) { 48.dp.roundToPx() } }
+        var peakImeBottomPx by remember { mutableIntStateOf(0) }
+        var prevImeBottomPx by remember { mutableIntStateOf(0) }
+        var imeClosing by remember { mutableStateOf(false) }
+        LaunchedEffect(imeBottomPx) {
+            when {
+                imeBottomPx > prevImeBottomPx -> {
+                    peakImeBottomPx = maxOf(peakImeBottomPx, imeBottomPx)
+                    imeClosing = false
+                }
+                imeBottomPx < prevImeBottomPx && peakImeBottomPx > 0 -> {
+                    imeClosing = true
                 }
             }
-            wasImeVisible = imeVisible
+            val shouldClearEmptyFocus = isInputFocused &&
+                peakImeBottomPx > 0 &&
+                (imeBottomPx == 0 || (imeClosing && imeBottomPx <= imeTailThresholdPx)) &&
+                textFieldState.text.isEmpty() &&
+                pendingImages.isEmpty() &&
+                pendingFileReferences.isEmpty() &&
+                quotedMessage == null &&
+                !isEditingMessage &&
+                !isHoldingSpeech
+            if (shouldClearEmptyFocus) {
+                focusManager.clearFocus()
+                peakImeBottomPx = 0
+                imeClosing = false
+            } else if (imeBottomPx == 0) {
+                peakImeBottomPx = 0
+                imeClosing = false
+            }
+            prevImeBottomPx = imeBottomPx
         }
         val isFlatExpanded = isInputFocused ||
             textFieldState.text.isNotEmpty() ||
@@ -389,11 +431,15 @@ internal fun AgentChatInputBar(
             pendingFileReferences.isNotEmpty() ||
             isEditingMessage ||
             isHoldingSpeech
-        val flatCornerRadius by animateDpAsState(
-            targetValue = if (isFlatExpanded) 24.dp else 28.dp,
-            animationSpec = tween(durationMillis = 160),
-            label = "flat_input_corner",
+        val expandProgress by animateFloatAsState(
+            targetValue = if (isFlatExpanded) 1f else 0f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium,
+            ),
+            label = "flat_input_expand_progress",
         )
+        val flatCornerRadius = lerp(28.dp, 24.dp, expandProgress)
 
         val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
         val inputBg = if (!isDark && MiuixTheme.colorScheme.surfaceContainer == MiuixTheme.colorScheme.surface) {
@@ -419,6 +465,20 @@ internal fun AgentChatInputBar(
         val inputShape = remember { GlassShape(24.dp) }
         var inputContainerTopPx by remember { mutableFloatStateOf(0f) }
 
+        val enterToSend = appearance.enterToSendEnabled
+        val submitDraftFromKeyboard: () -> Unit = {
+            if (canSend && !isCompacting) {
+                dictation.cancel()
+                val submittedText = textFieldState.text.toString()
+                textFieldState.clearText()
+                if (isStreaming) {
+                    onInterruptAndSubmit(submittedText)
+                } else {
+                    onSubmit(submittedText)
+                }
+            }
+        }
+
         val inputTextStyle = MiuixTheme.textStyles.body1.copy(
             lineHeight = 22.sp,
             lineHeightStyle = EditorialLineHeightStyle,
@@ -427,7 +487,7 @@ internal fun AgentChatInputBar(
         val inputBoxContent: @Composable (Modifier) -> Unit = { boxModifier ->
             Box(
                 modifier = boxModifier,
-                contentAlignment = if (flatPalette != null && !isFlatExpanded) {
+                contentAlignment = if (flatPalette != null && expandProgress < 0.35f) {
                     Alignment.CenterStart
                 } else {
                     Alignment.TopStart
@@ -454,6 +514,7 @@ internal fun AgentChatInputBar(
                             character != null ->
                                 stringResource(R.string.chat_character_input_hint, character.characterName)
                             isStreaming -> stringResource(R.string.chat_eta_working)
+                            !placeholderOverride.isNullOrBlank() -> placeholderOverride
                             else -> stringResource(R.string.chat_input_hint)
                         },
                         style = inputTextStyle,
@@ -465,8 +526,29 @@ internal fun AgentChatInputBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(focusRequester)
-                        .onFocusChanged { isInputFocused = it.isFocused },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+                        .onFocusChanged { isInputFocused = it.isFocused }
+                        .onPreviewKeyEvent { keyEvent ->
+                            if (enterToSend &&
+                                keyEvent.type == KeyEventType.KeyDown &&
+                                (keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter) &&
+                                !keyEvent.isShiftPressed &&
+                                !keyEvent.isCtrlPressed &&
+                                !keyEvent.isAltPressed
+                            ) {
+                                submitDraftFromKeyboard()
+                                true
+                            } else {
+                                false
+                            }
+                        },
+                    keyboardOptions = KeyboardOptions(
+                        imeAction = if (enterToSend) ImeAction.Send else ImeAction.Default,
+                    ),
+                    onKeyboardAction = if (enterToSend) {
+                        KeyboardActionHandler { submitDraftFromKeyboard() }
+                    } else {
+                        null
+                    },
                     textStyle = inputTextStyle.copy(color = MiuixTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
                     lineLimits = TextFieldLineLimits.MultiLine(
@@ -484,48 +566,77 @@ internal fun AgentChatInputBar(
                     inputContainerTopPx = coordinates.boundsInWindow().top
                 },
         ) {
-            val containerModifier = if (flatPalette != null) {
-                Modifier
-                    .fillMaxWidth()
-                    .flatInputContainer(
-                        palette = flatPalette,
-                        borderColor = inputBorderColor,
-                        borderWidth = inputBorderWidth,
-                        cornerRadius = flatCornerRadius,
-                    )
-            } else {
-                Modifier
-                    .fillMaxWidth()
-                    .glassPanel(
-                        backdrop = glassBackdrop,
-                        shape = inputShape,
-                        style = GlassDefaults.style(isDark),
-                        material = GlassMaterials.puredThinGlass(isDark),
-                        stroke = GlassEdgeStrokes.forTheme(
-                            isDark = isDark,
-                            light = GlassEdgeStrokes.SmallLight,
-                            dark = GlassEdgeStrokes.SmallDark,
-                        ),
-                        shadow = GlassShadows.Regular,
-                        shading = false,
-                        fallback = Modifier
-                            .squircleSurface(
-                                color = inputBg,
-                                cornerRadius = 24.dp,
-                            )
-                            .squircleBorder(
-                                width = inputBorderWidth,
-                                color = inputBorderColor,
-                                cornerRadius = 24.dp,
+            val containerModifier = when {
+                useLiquidGlassInput -> {
+                    Modifier
+                        .fillMaxWidth()
+                        .glassPanel(
+                            backdrop = glassBackdrop,
+                            shape = liquidInputShape,
+                            style = GlassDefaults.style(isDark),
+                            material = GlassMaterials.puredThinGlass(isDark),
+                            stroke = GlassEdgeStrokes.forTheme(
+                                isDark = isDark,
+                                light = GlassEdgeStrokes.SmallLight,
+                                dark = GlassEdgeStrokes.SmallDark,
                             ),
-                    )
-                    .then(
-                        if (isHoldingSpeech && glassBackdrop != null && isRuntimeShaderSupported()) {
-                            Modifier.border(inputBorderWidth, inputBorderColor, inputShape)
-                        } else {
-                            Modifier
-                        },
-                    )
+                            shadow = GlassShadows.Float,
+                            shading = false,
+                        )
+                        .then(
+                            if (isHoldingSpeech) {
+                                Modifier.border(inputBorderWidth, inputBorderColor, liquidInputShape)
+                            } else {
+                                Modifier
+                            },
+                        )
+                }
+                flatPalette != null -> {
+                    Modifier
+                        .fillMaxWidth()
+                        .flatInputContainer(
+                            palette = flatPalette,
+                            borderColor = inputBorderColor,
+                            borderWidth = inputBorderWidth,
+                            cornerRadius = flatCornerRadius,
+                            chatBackground = appearance.chatBackground,
+                            useHighlightBorder = !isHoldingSpeech,
+                        )
+                }
+                else -> {
+                    Modifier
+                        .fillMaxWidth()
+                        .glassPanel(
+                            backdrop = glassBackdrop,
+                            shape = inputShape,
+                            style = GlassDefaults.style(isDark),
+                            material = GlassMaterials.puredThinGlass(isDark),
+                            stroke = GlassEdgeStrokes.forTheme(
+                                isDark = isDark,
+                                light = GlassEdgeStrokes.SmallLight,
+                                dark = GlassEdgeStrokes.SmallDark,
+                            ),
+                            shadow = GlassShadows.Regular,
+                            shading = false,
+                            fallback = Modifier
+                                .squircleSurface(
+                                    color = inputBg,
+                                    cornerRadius = 24.dp,
+                                )
+                                .squircleBorder(
+                                    width = inputBorderWidth,
+                                    color = inputBorderColor,
+                                    cornerRadius = 24.dp,
+                                ),
+                        )
+                        .then(
+                            if (isHoldingSpeech && glassBackdrop != null && isRuntimeShaderSupported()) {
+                                Modifier.border(inputBorderWidth, inputBorderColor, inputShape)
+                            } else {
+                                Modifier
+                            },
+                        )
+                }
             }
 
             if (flatPalette != null) {
@@ -554,13 +665,25 @@ internal fun AgentChatInputBar(
                     animationSpec = tween(durationMillis = 160),
                     label = "flat_send_button_color",
                 )
+                val innerActionBg = when {
+                    useLiquidGlassInput -> if (isDark) {
+                        Color.White.copy(alpha = 0.11f)
+                    } else {
+                        Color.Black.copy(alpha = 0.06f)
+                    }
+                    appearance.chatBackground.type != ChatBackgroundType.NONE ->
+                        flatPalette.surfaceMuted.copy(alpha = 0.65f)
+                    else -> flatPalette.surfaceMuted
+                }
 
                 // 单一固定 Layout：BasicTextField 永远锚定在槽位 0，展开/收起只调整摆放位置，不搬迁组合节点、绝不掉焦点。
                 Layout(
-                    modifier = containerModifier.padding(
-                        horizontal = if (isFlatExpanded) 10.dp else 8.dp,
-                        vertical = if (isFlatExpanded) 8.dp else 6.dp,
-                    ),
+                    modifier = containerModifier
+                        .clipToBounds()
+                        .padding(
+                            horizontal = lerp(8.dp, 10.dp, expandProgress),
+                            vertical = lerp(6.dp, 8.dp, expandProgress),
+                        ),
                     content = {
                         // Slot 0: 输入框主体
                         inputBoxContent(
@@ -572,9 +695,9 @@ internal fun AgentChatInputBar(
                                     focusRequester.requestFocus()
                                     keyboard?.show()
                                 }
-                                .defaultMinSize(minHeight = if (isFlatExpanded) 36.dp else 38.dp)
+                                .defaultMinSize(minHeight = lerp(38.dp, 36.dp, expandProgress))
                                 .padding(
-                                    horizontal = if (isFlatExpanded) 6.dp else 10.dp,
+                                    horizontal = lerp(10.dp, 6.dp, expandProgress),
                                     vertical = 5.dp,
                                 ),
                         )
@@ -599,7 +722,7 @@ internal fun AgentChatInputBar(
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clip(CircleShape)
-                                        .background(flatPalette.surfaceMuted),
+                                        .background(innerActionBg),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     AgentAttachmentPickerButton(
@@ -611,16 +734,22 @@ internal fun AgentChatInputBar(
                                         onAttachFilePath = onAttachFilePath,
                                     )
                                 }
-                                if (isFlatExpanded && availableReasoningEfforts.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    ThinkingEffortChip(
-                                        effort = reasoningEffort,
-                                        options = availableReasoningEfforts,
-                                        enabled = !isStreaming,
-                                        glassBackdrop = glassBackdrop,
-                                        inputContainerTopPx = inputContainerTopPx,
-                                        onEffortChange = onReasoningEffortChange,
-                                    )
+                                if ((isFlatExpanded || expandProgress > 0.02f) && availableReasoningEfforts.isNotEmpty()) {
+                                    val chipAlpha = ((expandProgress - 0.15f) / 0.85f).coerceIn(0f, 1f)
+                                    Row(
+                                        modifier = Modifier.graphicsLayer { alpha = chipAlpha },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        ThinkingEffortChip(
+                                            effort = reasoningEffort,
+                                            options = availableReasoningEfforts,
+                                            enabled = !isStreaming && expandProgress > 0.5f,
+                                            glassBackdrop = glassBackdrop,
+                                            inputContainerTopPx = inputContainerTopPx,
+                                            onEffortChange = onReasoningEffortChange,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -632,6 +761,7 @@ internal fun AgentChatInputBar(
                                     usage = contextUsage,
                                     onCompact = onCompactContext,
                                     canCompact = canCompactContext && !isStreaming,
+                                    onOpenTokenUsageDashboard = onOpenTokenUsageDashboard,
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                             }
@@ -667,7 +797,7 @@ internal fun AgentChatInputBar(
                                             modifier = Modifier
                                                 .size(36.dp)
                                                 .clip(CircleShape)
-                                                .background(flatPalette.surfaceMuted),
+                                                .background(innerActionBg),
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             SpeechDictationButton(
@@ -680,18 +810,23 @@ internal fun AgentChatInputBar(
                                     }
                                     else -> {
                                         Box(
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                                .background(flatPalette.disabledBackground),
+                                            modifier = Modifier.size(36.dp),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.ArrowUpward,
-                                                contentDescription = stringResource(R.string.chat_send),
-                                                modifier = Modifier.size(17.dp),
-                                                tint = flatPalette.disabledForeground,
-                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(34.dp)
+                                                    .clip(CircleShape)
+                                                    .background(flatPalette.disabledBackground),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.ArrowUpward,
+                                                    contentDescription = stringResource(R.string.chat_send),
+                                                    modifier = Modifier.size(17.dp),
+                                                    tint = flatPalette.disabledForeground,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -804,31 +939,37 @@ internal fun AgentChatInputBar(
                     val loose = constraints.copy(minWidth = 0, minHeight = 0)
                     val leftPlaceable = measurables[1].measure(loose)
                     val rightPlaceable = measurables[2].measure(loose)
-                    if (!isFlatExpanded) {
-                        val inputWidth = (maxW - leftPlaceable.width - rightPlaceable.width).coerceAtLeast(0)
-                        val inputPlaceable = measurables[0].measure(
-                            constraints.copy(minWidth = inputWidth, maxWidth = inputWidth, minHeight = 0),
-                        )
-                        val minCollapsedHeight = 40.dp.roundToPx()
-                        val totalH = maxOf(minCollapsedHeight, leftPlaceable.height, inputPlaceable.height, rightPlaceable.height)
-                        layout(maxW, totalH) {
-                            leftPlaceable.placeRelative(0, (totalH - leftPlaceable.height) / 2)
-                            inputPlaceable.placeRelative(leftPlaceable.width, (totalH - inputPlaceable.height) / 2)
-                            rightPlaceable.placeRelative(maxW - rightPlaceable.width, (totalH - rightPlaceable.height) / 2)
-                        }
-                    } else {
-                        val inputPlaceable = measurables[0].measure(
-                            constraints.copy(minWidth = maxW, maxWidth = maxW, minHeight = 0),
-                        )
-                        val rowGap = 4.dp.roundToPx()
-                        val bottomH = maxOf(leftPlaceable.height, rightPlaceable.height)
-                        val totalH = inputPlaceable.height + rowGap + bottomH
-                        layout(maxW, totalH) {
-                            inputPlaceable.placeRelative(0, 0)
-                            val bottomY = inputPlaceable.height + rowGap
-                            leftPlaceable.placeRelative(0, bottomY + (bottomH - leftPlaceable.height) / 2)
-                            rightPlaceable.placeRelative(maxW - rightPlaceable.width, bottomY + (bottomH - rightPlaceable.height) / 2)
-                        }
+                    val progress = expandProgress
+                    val collapsedLeftW = if (isEditingMessage) ChatInputActionSize.roundToPx() else 36.dp.roundToPx()
+                    val collapsedLeftH = if (isEditingMessage) ChatInputActionSize.roundToPx() else 36.dp.roundToPx()
+                    val collapsedInputW = (maxW - collapsedLeftW - rightPlaceable.width).coerceAtLeast(0)
+                    val targetInputW = collapsedInputW + ((maxW - collapsedInputW) * progress).roundToInt()
+                    val inputPlaceable = measurables[0].measure(
+                        constraints.copy(minWidth = targetInputW, maxWidth = targetInputW, minHeight = 0),
+                    )
+                    val minCollapsedHeight = 40.dp.roundToPx()
+                    val collapsedH = maxOf(minCollapsedHeight, collapsedLeftH, inputPlaceable.height, rightPlaceable.height)
+                    val rowGap = 4.dp.roundToPx()
+                    val bottomH = maxOf(leftPlaceable.height, rightPlaceable.height)
+                    val expandedH = inputPlaceable.height + rowGap + bottomH
+                    val totalH = collapsedH + ((expandedH - collapsedH) * progress).roundToInt()
+
+                    layout(maxW, totalH) {
+                        val inputX = (collapsedLeftW * (1f - progress)).roundToInt()
+                        val collapsedInputY = (collapsedH - inputPlaceable.height) / 2
+                        val inputY = (collapsedInputY * (1f - progress)).roundToInt()
+                        inputPlaceable.placeRelative(inputX, inputY)
+
+                        val bottomY = inputPlaceable.height + rowGap
+                        val leftCollapsedY = (collapsedH - leftPlaceable.height) / 2
+                        val leftExpandedY = bottomY + (bottomH - leftPlaceable.height) / 2
+                        val leftY = leftCollapsedY + ((leftExpandedY - leftCollapsedY) * progress).roundToInt()
+                        leftPlaceable.placeRelative(0, leftY)
+
+                        val rightCollapsedY = (collapsedH - rightPlaceable.height) / 2
+                        val rightExpandedY = bottomY + (bottomH - rightPlaceable.height) / 2
+                        val rightY = rightCollapsedY + ((rightExpandedY - rightCollapsedY) * progress).roundToInt()
+                        rightPlaceable.placeRelative(maxW - rightPlaceable.width, rightY)
                     }
                 }
             } else {
@@ -888,8 +1029,10 @@ internal fun AgentChatInputBar(
                         if (showContextUsage && contextUsage.contextTokens != null) {
                             AgentContextUsageButton(
                                 usage = contextUsage,
+                                inputContainerTopPx = inputContainerTopPx,
                                 onCompact = onCompactContext,
                                 canCompact = canCompactContext && !isStreaming,
+                                onOpenTokenUsageDashboard = onOpenTokenUsageDashboard,
                             )
                             Spacer(modifier = Modifier.width(2.dp))
                         }

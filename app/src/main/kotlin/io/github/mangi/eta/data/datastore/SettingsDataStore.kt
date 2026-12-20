@@ -7,7 +7,9 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.mangi.eta.data.model.AppearanceAccentColor
@@ -15,6 +17,11 @@ import io.github.mangi.eta.data.model.AppearancePaletteStyle
 import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.data.model.AppearanceThemeMode
 import io.github.mangi.eta.data.model.ChatBackgroundSettings
+import io.github.mangi.eta.data.model.ChatChromeStyle
+import io.github.mangi.eta.data.model.CustomQuickPrompt
+import io.github.mangi.eta.data.model.DEFAULT_INTERFACE_SCALE
+import io.github.mangi.eta.data.model.EmptyStateSuggestionMode
+import io.github.mangi.eta.data.model.StartupConversationMode
 import io.github.mangi.eta.data.model.AssistantOverlaySettings
 import io.github.mangi.eta.data.model.ConversationTitleSettings
 import io.github.mangi.eta.data.model.ImageGenSettings
@@ -24,10 +31,12 @@ import io.github.mangi.eta.data.model.WebToolsSettings
 import kotlinx.serialization.json.Json
 import io.github.mangi.eta.data.model.Settings
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.runBlocking
 
 internal object SettingsDataStore {
     private val SPEECH_SETTINGS = stringPreferencesKey("speech_settings_v1")
@@ -177,8 +186,26 @@ internal object SettingsDataStore {
         booleanPreferencesKey("appearance_predictive_back_enabled")
     private val APPEARANCE_SHOW_MESSAGE_TIMESTAMP =
         booleanPreferencesKey("appearance_show_message_timestamp")
+    private val APPEARANCE_ENTER_TO_SEND_ENABLED =
+        booleanPreferencesKey("appearance_enter_to_send_enabled")
+    private val APPEARANCE_INTERFACE_SCALE =
+        floatPreferencesKey("appearance_interface_scale")
+    private val APPEARANCE_CHAT_CHROME_STYLE =
+        stringPreferencesKey("appearance_chat_chrome_style")
     private val APPEARANCE_CHAT_BACKGROUND_JSON =
         stringPreferencesKey("appearance_chat_background_json")
+    private val APPEARANCE_STARTUP_CONVERSATION_MODE =
+        stringPreferencesKey("appearance_startup_conversation_mode")
+    private val APPEARANCE_EMPTY_SUGGESTION_MODE =
+        stringPreferencesKey("appearance_empty_suggestion_mode")
+    private val APPEARANCE_HIDE_EMPTY_GREETING =
+        booleanPreferencesKey("appearance_hide_empty_greeting")
+    private val APPEARANCE_CUSTOM_QUICK_PROMPTS_JSON =
+        stringPreferencesKey("appearance_custom_quick_prompts_json")
+    private val APPEARANCE_APP_ICON_ID =
+        stringPreferencesKey("appearance_app_icon_id")
+    private val APPEARANCE_DAILY_TOKEN_BUDGET =
+        longPreferencesKey("appearance_daily_token_budget")
     private const val SELECTED_MODEL_BY_PROVIDER_PREFIX = "selected_model_id_by_provider."
 
     private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = STORE_NAME)
@@ -211,6 +238,15 @@ internal object SettingsDataStore {
     }
 
     suspend fun settings(): Settings = settingsFlow().first()
+
+    fun startupConversationModeOrDefault(): StartupConversationMode {
+        cachedSettings?.let { return it.appearance.startupConversationMode }
+        if (!::dataStore.isInitialized) return StartupConversationMode.LAST_CONVERSATION
+        return runBlocking(Dispatchers.IO) {
+            runCatching { settings().appearance.startupConversationMode }
+                .getOrDefault(StartupConversationMode.LAST_CONVERSATION)
+        }
+    }
 
     suspend fun officialModelCatalogRevision(): Int {
         ensureInitialized()
@@ -328,12 +364,12 @@ internal object SettingsDataStore {
     }
 
     suspend fun setAppearanceSettings(settings: AppearanceSettings) {
-        updateSettings { it.copy(appearance = settings) }
+        updateSettings { it.copy(appearance = settings.normalized()) }
     }
 
     suspend fun updateAppearanceSettings(transform: (AppearanceSettings) -> AppearanceSettings) {
         updateSettings { settings ->
-            settings.copy(appearance = transform(settings.appearance))
+            settings.copy(appearance = transform(settings.appearance).normalized())
         }
     }
 
@@ -368,22 +404,47 @@ internal object SettingsDataStore {
             swipeDismissEnabled = this[APPEARANCE_SWIPE_DISMISS_ENABLED] ?: true,
             predictiveBackEnabled = this[APPEARANCE_PREDICTIVE_BACK_ENABLED] ?: true,
             showMessageTimestamp = this[APPEARANCE_SHOW_MESSAGE_TIMESTAMP] ?: false,
+            enterToSendEnabled = this[APPEARANCE_ENTER_TO_SEND_ENABLED] ?: false,
+            interfaceScale = this[APPEARANCE_INTERFACE_SCALE] ?: DEFAULT_INTERFACE_SCALE,
+            chatChromeStyle = ChatChromeStyle.fromPersistedValue(this[APPEARANCE_CHAT_CHROME_STYLE]),
             chatBackground = this[APPEARANCE_CHAT_BACKGROUND_JSON]?.let { raw ->
                 runCatching { speechJson.decodeFromString<ChatBackgroundSettings>(raw) }.getOrNull()
             } ?: ChatBackgroundSettings(),
-        ),
+            startupConversationMode = StartupConversationMode.fromPersistedValue(
+                this[APPEARANCE_STARTUP_CONVERSATION_MODE],
+            ),
+            emptyStateSuggestionMode = EmptyStateSuggestionMode.fromPersistedValue(
+                this[APPEARANCE_EMPTY_SUGGESTION_MODE],
+            ),
+            hideEmptyStateGreeting = this[APPEARANCE_HIDE_EMPTY_GREETING] ?: false,
+            customQuickPrompts = this[APPEARANCE_CUSTOM_QUICK_PROMPTS_JSON]?.let { raw ->
+                runCatching { speechJson.decodeFromString<List<CustomQuickPrompt>>(raw) }.getOrNull()
+            } ?: emptyList(),
+            appIconId = this[APPEARANCE_APP_ICON_ID]?.takeIf { it.isNotBlank() } ?: "default",
+            dailyTokenBudget = (this[APPEARANCE_DAILY_TOKEN_BUDGET] ?: 0L).coerceAtLeast(0L),
+        ).normalized(),
     )
 
     private fun MutablePreferences.putAppearance(settings: AppearanceSettings) {
-        this[APPEARANCE_THEME_MODE] = settings.themeMode.persistedValue
-        this[APPEARANCE_MONET_ENABLED] = settings.monetEnabled
-        this[APPEARANCE_PALETTE_STYLE] = settings.paletteStyle.persistedValue
-        this[APPEARANCE_ACCENT_COLOR] = settings.accentColor.persistedValue
-        this[APPEARANCE_PURE_BLACK_ENABLED] = settings.pureBlackEnabled
-        this[APPEARANCE_PROGRESSIVE_BLUR_ENABLED] = settings.progressiveBlurEnabled
-        this[APPEARANCE_SWIPE_DISMISS_ENABLED] = settings.swipeDismissEnabled
-        this[APPEARANCE_PREDICTIVE_BACK_ENABLED] = settings.predictiveBackEnabled
-        this[APPEARANCE_SHOW_MESSAGE_TIMESTAMP] = settings.showMessageTimestamp
-        this[APPEARANCE_CHAT_BACKGROUND_JSON] = speechJson.encodeToString(settings.chatBackground)
+        val normalized = settings.normalized()
+        this[APPEARANCE_THEME_MODE] = normalized.themeMode.persistedValue
+        this[APPEARANCE_MONET_ENABLED] = normalized.monetEnabled
+        this[APPEARANCE_PALETTE_STYLE] = normalized.paletteStyle.persistedValue
+        this[APPEARANCE_ACCENT_COLOR] = normalized.accentColor.persistedValue
+        this[APPEARANCE_PURE_BLACK_ENABLED] = normalized.pureBlackEnabled
+        this[APPEARANCE_PROGRESSIVE_BLUR_ENABLED] = normalized.progressiveBlurEnabled
+        this[APPEARANCE_SWIPE_DISMISS_ENABLED] = normalized.swipeDismissEnabled
+        this[APPEARANCE_PREDICTIVE_BACK_ENABLED] = normalized.predictiveBackEnabled
+        this[APPEARANCE_SHOW_MESSAGE_TIMESTAMP] = normalized.showMessageTimestamp
+        this[APPEARANCE_ENTER_TO_SEND_ENABLED] = normalized.enterToSendEnabled
+        this[APPEARANCE_INTERFACE_SCALE] = normalized.interfaceScale
+        this[APPEARANCE_CHAT_CHROME_STYLE] = normalized.chatChromeStyle.persistedValue
+        this[APPEARANCE_CHAT_BACKGROUND_JSON] = speechJson.encodeToString(normalized.chatBackground)
+        this[APPEARANCE_STARTUP_CONVERSATION_MODE] = normalized.startupConversationMode.persistedValue
+        this[APPEARANCE_EMPTY_SUGGESTION_MODE] = normalized.emptyStateSuggestionMode.persistedValue
+        this[APPEARANCE_HIDE_EMPTY_GREETING] = normalized.hideEmptyStateGreeting
+        this[APPEARANCE_CUSTOM_QUICK_PROMPTS_JSON] = speechJson.encodeToString(normalized.customQuickPrompts)
+        this[APPEARANCE_APP_ICON_ID] = normalized.appIconId
+        this[APPEARANCE_DAILY_TOKEN_BUDGET] = normalized.dailyTokenBudget
     }
 }

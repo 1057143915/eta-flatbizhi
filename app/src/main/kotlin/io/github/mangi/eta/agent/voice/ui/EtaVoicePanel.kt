@@ -652,11 +652,23 @@ private fun BoxScope.AssistantPanel(
                             alpha = colors.content.alpha * sheetAlpha,
                         ),
                     )
+                    if (colors.liquidGlass && sheetAlpha > 0.01f && size.height > 8f) {
+                        val sheenEndY = minOf(96.dp.toPx(), size.height * 0.35f).coerceAtLeast(1f)
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0f to Color.White.copy(alpha = (if (colors.dark) 0.08f else 0.24f) * sheetAlpha),
+                                1f to Color.Transparent,
+                                startY = 0f,
+                                endY = sheenEndY,
+                            ),
+                        )
+                    }
                 }
                 drawContent()
                 if (sheetAlpha > 0.01f && size.height > 8f) {
                     val rimFadePx = minOf(84.dp.toPx(), size.height * 0.55f)
                     val path = buildAssistantSheetPath(size, sheetCornerRadius.toPx(), 2.6f)
+                    val rimWidth = if (colors.liquidGlass) 1.25.dp.toPx() else 1.15.dp.toPx()
                     drawPath(
                         path = path,
                         brush = Brush.verticalGradient(
@@ -665,7 +677,7 @@ private fun BoxScope.AssistantPanel(
                             startY = 0f,
                             endY = rimFadePx.coerceAtLeast(1f),
                         ),
-                        style = Stroke(width = 1.15.dp.toPx()),
+                        style = Stroke(width = rimWidth),
                     )
                 }
             }

@@ -92,7 +92,10 @@ class SkillRuntimeTest {
 
         assertFalse(retiredDir.exists())
         assertTrue(entries.none { it.id == "self-improving-agent" })
-        assertEquals(setOf("skill-creator", "skill-installer"), entries.map { it.id }.toSet())
+        assertEquals(
+            setOf("skill-creator", "skill-installer", "plugin-builder", "eta-flat-doctor"),
+            entries.map { it.id }.toSet(),
+        )
     }
 
     @Test
@@ -210,5 +213,31 @@ class SkillRuntimeTest {
         assertFalse(Files.exists(targetLink.toPath(), LinkOption.NOFOLLOW_LINKS))
         assertTrue(externalMarker.isFile)
         assertEquals("external content must survive", externalMarker.readText())
+    }
+
+    @Test
+    fun seedBuiltinSkillsSyncsDoctorReferencesRecursively() {
+        val skillsRoot = temporaryFolder.newFolder("doctor-sync-skills")
+        val service = SkillIndexService(
+            context = RuntimeEnvironment.getApplication(),
+            skillsRoot = skillsRoot,
+        )
+        service.seedBuiltinSkillsIfNeeded()
+
+        val matrixFile = File(skillsRoot, "eta-flat-doctor/references/troubleshooting-matrix.md")
+        assertTrue(matrixFile.isFile)
+        val originalText = matrixFile.readText()
+        assertTrue(originalText.contains("Flat Purge"))
+
+        // 模拟旧版本参考资料与 user 自定义备注文件共存的场景
+        matrixFile.writeText("stale reference content")
+        val userNote = File(skillsRoot, "eta-flat-doctor/references/custom-note.md").apply {
+            writeText("keep user note")
+        }
+
+        service.listSkillsForManagement(forceRefresh = true)
+
+        assertTrue(matrixFile.readText().contains("Flat Purge"))
+        assertEquals("keep user note", userNote.readText())
     }
 }

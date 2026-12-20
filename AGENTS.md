@@ -6,10 +6,10 @@
 
 ## 1. 项目定位与 Git 工作流
 
-- **项目说明**：基于 `Mangi-11/Eta`（`v4.0.0`）持续演进（当前 `v4.1.0`）的极简扁平 UI、聊天背景自定义、原生富格式渲染、轻量 QuickJS-NG 插件底座与实时任务清单客户端（桌面显示名 `Eta Flat`）。
+- **项目说明**：基于 `Mangi-11/Eta`（`v4.0.0`）持续演进（当前 `v4.5.0`）的极简扁平 UI、聊天背景自定义、原生富格式渲染、交互式方案询问、Token 监控、自助诊断医生与可拖动悬浮胶囊客户端（桌面显示名 `Eta Flat`）。仓库仅托管源码与 `update.json` / `CHANGELOG.md` / `docs/known-issues.md`，不提交或上传编译产物 APK，发布包统一走双网盘。
 - **活跃主开发分支**：`feat/chat-flat-rich-ui`（远端默认分支）。
 - **远端仓库布局**：
-  - `origin`：`https://github.com/w3139808284-sys/eta-flat.git`（Eta Flat 公开衍生仓库，所有新增功能提交与推送均指向此处）
+  - `origin`：`https://github.com/ZhengNan-dev/eta-flat.git`（Eta Flat 公开衍生仓库，所有新增功能提交与推送均指向此处）
   - `upstream`：`https://github.com/Mangi-11/Eta.git`（上游原作者仓库，可按需 `git fetch upstream` 同步原版修复）
 - **敏感文件安全红线**：
   - 根目录 `eta-personal-release.jks`、`keystore.properties`、`local.properties` 已由 `.gitignore` 严格忽略。
@@ -26,7 +26,7 @@ Set-Location '<path-to-repo>'
 $env:JAVA_HOME = '<path-to-jdk-25>'
 $env:GRADLE_USER_HOME = '<path-to-gradle-home>' # 若需指定自定义 Gradle 缓存目录
 $env:ANDROID_HOME = '<path-to-android-sdk>'     # 或在未追踪的 local.properties 中设置 sdk.dir
-$env:ANDROID_NDK_HOME = '<path-to-android-ndk-r27c>' # 仅重编 libeta_quickjs.so 时需要
+$env:ANDROID_NDK_HOME = '<path-to-android-ndk-r27c>' # 重编 libeta_quickjs.so 或 libeta_inspect.so 时需要
 ```
 
 - **Gradle 构建产物命令**：
@@ -40,6 +40,8 @@ $env:ANDROID_NDK_HOME = '<path-to-android-ndk-r27c>' # 仅重编 libeta_quickjs.
     `.\gradlew.bat :app:assembleDebug`（包名 `io.github.mangi.eta.dev`，桌面名 `Eta Dev`，未开启 R8 压缩）。
 - **原生 QuickJS-NG 引擎重编（可选）**：
   - `libeta_quickjs.so` 由上游 `quickjs-ng`（commit `6ec23107805f2bec02cd06d70eceee037c6095b9`）与 `scripts/native/quickjs/eta_quickjs_jni.c` 编译而成，已预先内置于 `app/src/main/jniLibs/arm64-v8a/libeta_quickjs.so`。如需重新编译，可拉取对应源码后通过 `-NdkPath` / `-QuickJsDir` 参数调用 `scripts/build-quickjs-native.ps1`。
+- **原生应用运行时透视引擎重编（`libeta_inspect.so`，可选）**：
+  - 源码位于 `scripts/native/inspect/`（C11 零注入只读引擎），通过 `powershell -ExecutionPolicy Bypass -File scripts\build-inspect-native.ps1 -NdkPath '<path-to-android-ndk-r27c>'` 编译并 strip 至 `app/src/main/jniLibs/arm64-v8a/libeta_inspect.so`（AArch64 PIE 独立可执行，受 `app/build.gradle.kts` `keepDebugSymbols` 与 `app/proguard-rules.pro` 保护）。
 - **定向单元测试命令（推荐验收基线）**：
   ```powershell
   .\gradlew.bat :app:testDebugUnitTest `
@@ -48,6 +50,9 @@ $env:ANDROID_NDK_HOME = '<path-to-android-ndk-r27c>' # 仅重编 libeta_quickjs.
     --tests "io.github.mangi.eta.data.db.EtaDatabaseMigrationTest" `
     --tests "io.github.mangi.eta.agent.plugin.*" `
     --tests "io.github.mangi.eta.agent.tasklist.*" `
+    --tests "io.github.mangi.eta.agent.inspect.*" `
+    --tests "io.github.mangi.eta.agent.tool.AgentToolRequirementsTest" `
+    --tests "io.github.mangi.eta.agent.model.catalog.AgentToolCatalogTest" `
     --tests "io.github.mangi.eta.agent.model.AgentPromptBuilderTest" `
     --tests "io.github.mangi.eta.agent.virtualdisplay.CanvasRoutingPolicyTest"
   ```
@@ -95,6 +100,12 @@ $env:ANDROID_NDK_HOME = '<path-to-android-ndk-r27c>' # 仅重编 libeta_quickjs.
 - 两步划选“引用追问”与统一消息操作面板：`ui/components/chat/ChatMessageFormatting.kt`、`ChatMessageActionSheet.kt`、`ChatMessageItem.kt`、`AgentChatInputBar.kt`
 - 消息时间开关与数据库升级：`data/db/EtaDatabase.kt`（`v31 → v32` 新增 `created_at`）、`data/model/AppearanceSettings.kt`、`ui/screens/settings/AppearanceSettingsScreen.kt`
 
+### 3.7 应用运行时透视（下一版本开发中，已通过 v4 真机内测）
+- 原生只读引擎（C11，零注入 `process_vm_readv` / `/proc/<pid>/mem`）：`scripts/native/inspect/`（`eta_inspect.c`、`eta_inspect_common.h`、`eta_inspect_dex.h`、`eta_inspect_json.h`）、`scripts/build-inspect-native.ps1`、`app/src/main/jniLibs/arm64-v8a/libeta_inspect.so`
+- Kotlin 配置、策略、自校准、降级与执行器：`agent/inspect/AppInspectSettings.kt`、`AppInspectPolicy.kt`、`AppInspectCalibrationProbe.kt`（`PROFILE_VERSION = 2`）、`AppInspectDumpsysFallback.kt`、`AppInspectToolCatalog.kt`、`AppInspectToolExecutor.kt`
+- 设置页与多处工具/运行时接线：`ui/screens/tools/AppInspectSettingsScreen.kt`、`ui/screens/settings/SettingsScreen.kt`、`ui/navigation/AppRoute.kt`、`agent/tool/AgentLocalTools.kt`、`agent/model/catalog/AgentToolCatalog.kt`、`agent/runtime/` 等
+- 单元测试：`app/src/test/kotlin/io/github/mangi/eta/agent/inspect/`
+
 ---
 
 ## 4. 设计底线与已知踩坑红线
@@ -106,3 +117,7 @@ $env:ANDROID_NDK_HOME = '<path-to-android-ndk-r27c>' # 仅重编 libeta_quickjs.
 5. **侧边栏布局约定**：保留 Grok 风格精简底部栏（搜索 / 权限 / 设置），新建对话入口收口在右上角顶栏，不恢复侧边栏冗余蓝色新建按钮。
 6. **主线包名兼容与测试红线**：不要修改 `core/ModuleConfig.kt` 中的 `ETA_PACKAGE`（`AssistantBindingTest` 硬断言主线包名）；`AndroidManifest.xml` 新增权限或 `Provider` `authorities` 必须使用 `${applicationId}` 前缀，确保 `coexist` 与原版互不冲突。
 7. **包体体积红线**：打 Release / Coexist 包必须维持 R8 压缩裁剪、`abiFilters += "arm64-v8a"` 与三语资源过滤（`en` / `b+zh+Hans` / `b+zh+Hant`），同时保留 `assets/mermaid/` 离线引擎完整可用。
+8. **应用运行时透视（`app_inspect`）红线**：
+   - 坚持零注入只读方案（严禁 `ptrace` / `.so` 注入），密码输入框在原生层强制输出 `[REDACTED_PASSWORD]`；默认档强制鉴权脱敏、`FLAG_SECURE` 拦截与金融/密码管理器黑名单，高级档须经风险弹窗确认后才开放 `inspect_object` / `find_instances` 与隐私例外。
+   - Android 14+ ARM64 Scudo 原生指针携带高字节 TBI tag，原生读取 `DexFile*`/`ArtField*` 等指针须经 `untag_addr` 去标签；`cdex` 数据区优先兼容 `hdr + 124` 与 `DexFile` 指针并校验字符串；修改 `AppInspectCalibrationProbe` 探针字段须保持 ProGuard `-keep` 并递增 `PROFILE_VERSION` 自动失效旧缓存。
+   - 新版本全部功能收齐前暂不修改 `versionName`/`versionCode`（当前保持 `4.5.0`）、`CHANGELOG.md` 与 `update.json`。

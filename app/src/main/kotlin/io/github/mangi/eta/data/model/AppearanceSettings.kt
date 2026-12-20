@@ -1,6 +1,11 @@
 package io.github.mangi.eta.data.model
 
+import kotlin.math.roundToInt
 import kotlinx.serialization.Serializable
+
+const val MIN_INTERFACE_SCALE = 0.75f
+const val MAX_INTERFACE_SCALE = 1.20f
+const val DEFAULT_INTERFACE_SCALE = 1.0f
 
 @Serializable
 enum class ChatBackgroundType(val persistedValue: String) {
@@ -85,6 +90,48 @@ data class ChatBackgroundSettings(
 }
 
 @Serializable
+enum class ChatChromeStyle(val persistedValue: String) {
+    FLAT_MINIMAL("flat_minimal"),
+    LIQUID_GLASS("liquid_glass");
+
+    companion object {
+        fun fromPersistedValue(value: String?): ChatChromeStyle =
+            entries.firstOrNull { it.persistedValue == value } ?: FLAT_MINIMAL
+    }
+}
+
+@Serializable
+enum class StartupConversationMode(val persistedValue: String) {
+    LAST_CONVERSATION("last_conversation"),
+    NEW_CONVERSATION("new_conversation");
+
+    companion object {
+        fun fromPersistedValue(value: String?): StartupConversationMode =
+            entries.firstOrNull { it.persistedValue == value } ?: LAST_CONVERSATION
+    }
+}
+
+@Serializable
+enum class EmptyStateSuggestionMode(val persistedValue: String) {
+    SMART("smart"),
+    CUSTOM("custom"),
+    HIDDEN("hidden");
+
+    companion object {
+        fun fromPersistedValue(value: String?): EmptyStateSuggestionMode =
+            entries.firstOrNull { it.persistedValue == value } ?: SMART
+    }
+}
+
+@Serializable
+data class CustomQuickPrompt(
+    val id: String,
+    val title: String,
+    val prompt: String,
+    val sendImmediately: Boolean = false,
+)
+
+@Serializable
 data class AppearanceSettings(
     val themeMode: AppearanceThemeMode = AppearanceThemeMode.SYSTEM,
     val monetEnabled: Boolean = false,
@@ -95,8 +142,26 @@ data class AppearanceSettings(
     val swipeDismissEnabled: Boolean = true,
     val predictiveBackEnabled: Boolean = true,
     val showMessageTimestamp: Boolean = false,
+    val enterToSendEnabled: Boolean = false,
+    val interfaceScale: Float = DEFAULT_INTERFACE_SCALE,
+    val chatChromeStyle: ChatChromeStyle = ChatChromeStyle.FLAT_MINIMAL,
     val chatBackground: ChatBackgroundSettings = ChatBackgroundSettings(),
-)
+    val startupConversationMode: StartupConversationMode = StartupConversationMode.LAST_CONVERSATION,
+    val emptyStateSuggestionMode: EmptyStateSuggestionMode = EmptyStateSuggestionMode.SMART,
+    val hideEmptyStateGreeting: Boolean = false,
+    val customQuickPrompts: List<CustomQuickPrompt> = emptyList(),
+    val appIconId: String = "default",
+    val dailyTokenBudget: Long = 0L,
+) {
+    fun normalized(): AppearanceSettings = copy(
+        interfaceScale = normalizeInterfaceScale(interfaceScale),
+        customQuickPrompts = customQuickPrompts
+            .filter { it.title.isNotBlank() && it.prompt.isNotBlank() }
+            .take(6),
+        appIconId = appIconId.ifBlank { "default" },
+        dailyTokenBudget = dailyTokenBudget.coerceAtLeast(0L),
+    )
+}
 
 @Serializable
 enum class AppearanceThemeMode(val persistedValue: String) {
@@ -146,3 +211,11 @@ enum class AppearanceAccentColor(val persistedValue: String) {
             entries.firstOrNull { it.persistedValue == value } ?: SYSTEM
     }
 }
+
+fun normalizeInterfaceScale(value: Float): Float =
+    if (value.isFinite()) {
+        val clamped = value.coerceIn(MIN_INTERFACE_SCALE, MAX_INTERFACE_SCALE)
+        (clamped * 100f).roundToInt() / 100f
+    } else {
+        DEFAULT_INTERFACE_SCALE
+    }

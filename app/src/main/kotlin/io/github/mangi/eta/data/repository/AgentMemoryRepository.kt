@@ -328,10 +328,14 @@ internal class AgentMemoryStore(
 internal object AgentMemoryRepository {
     @Volatile
     private lateinit var store: AgentMemoryStore
+    @Volatile
+    private var initializedRoot: File? = null
 
     fun init(context: Context) {
-        if (!::store.isInitialized) {
-            store = AgentMemoryStore(context.applicationContext.filesDir)
+        val root = context.applicationContext.filesDir
+        if (!::store.isInitialized || initializedRoot != root) {
+            store = AgentMemoryStore(root)
+            initializedRoot = root
         }
     }
 

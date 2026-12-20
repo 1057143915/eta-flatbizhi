@@ -55,6 +55,8 @@
     <string name="trace_arg_skills_list_curated">浏览精选技能</string>
     <string name="trace_arg_skills_inspect_github">查看技能详情</string>
     <string name="trace_arg_skills_install_from_github">安装技能</string>
+    <string name="trace_arg_mcp_search_tools">检索 MCP 工具</string>
+    <string name="trace_arg_mcp_call_tool">调用 MCP 工具</string>
     <string name="trace_arg_search_notes">查询便签</string>
     <string name="trace_arg_search_system_memories">查询系统记忆</string>
     <string name="trace_arg_read_personal_item">读取检索详情</string>
@@ -697,6 +699,10 @@
     <string name="compactor_err_no_history">没有可压缩的历史内容。</string>
     <string name="compactor_err_no_reduction">摘要未能缩小上下文，原始上下文已保留。</string>
     <string name="summarizer_err_invalid_summary">模型未返回完整且有界的摘要，原始上下文已保留。</string>
+    <string name="summarizer_err_truncated">模型生成摘要时输出被截断，原始上下文已保留。</string>
+    <string name="summarizer_err_content_filter">模型生成摘要时触发内容审核限制，原始上下文已保留。</string>
+    <string name="summarizer_err_empty">模型未返回有效摘要内容，原始上下文已保留。</string>
+    <string name="summarizer_err_too_long">模型生成的摘要超出长度上限（%1$d/%2$d 字符），原始上下文已保留。</string>
     <string name="summarizer_err_tool_call">模型在生成摘要时尝试调用工具，原始上下文已保留。</string>
 
     <!-- AgentRuntime errors & details -->
@@ -735,4 +741,10 @@
     <string name="runtime_err_image_open_local">无法打开本地图片</string>
     <string name="runtime_err_image_ref_unreadable">图片引用不可读</string>
     <string name="runtime_err_image_inline_unsupported">不支持的内联图片格式</string>
+    <string name="trace_arg_image_search">搜索图片</string>
+    <string name="trace_res_image_search_failed">图片搜索失败</string>
+    <plurals name="trace_res_image_search_found">
+        <item quantity="one">找到 %1$d 张图片</item>
+        <item quantity="other">找到 %1$d 张图片</item>
+    </plurals>
 </resources>

@@ -6,6 +6,7 @@ import io.github.mangi.eta.agent.context.PersonalSearchTools
 import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentPhoneToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
+import io.github.mangi.eta.agent.tool.AgentConsolidatedTools
 import io.github.mangi.eta.core.AppStrings
 import org.json.JSONArray
 import org.json.JSONObject
@@ -40,22 +41,37 @@ internal data class SubagentProfile(
         for (index in 0 until allTools.length()) {
             val item = allTools.optJSONObject(index) ?: continue
             val toolName = item.optJSONObject("function")?.optString("name").orEmpty()
-            if (isToolAllowed(toolName)) {
+            if (toolName.isBlank() || toolName in FORBIDDEN_TOOLS || toolName in disallowedTools) continue
+            if (AgentConsolidatedTools.find(toolName) != null) {
+                AgentConsolidatedTools.filterTool(item) { member ->
+                    isMemberAllowed(toolName, member.legacyName)
+                }?.let(filtered::put)
+            } else if (isToolAllowed(toolName)) {
                 filtered.put(JSONObject(item.toString()))
             }
         }
+    }
+
+    fun isToolAllowed(toolName: String, argumentsJson: String): Boolean {
+        if (toolName.isBlank() || toolName in FORBIDDEN_TOOLS || toolName in disallowedTools) {
+            return false
+        }
+        val spec = AgentConsolidatedTools.find(toolName) ?: return isToolAllowed(toolName)
+        val legacyName = AgentConsolidatedTools.resolveName(toolName, argumentsJson) ?: return false
+        return isMemberAllowed(spec.name, legacyName)
     }
 
     fun isToolAllowed(toolName: String): Boolean {
         if (toolName.isBlank() || toolName in FORBIDDEN_TOOLS || toolName in disallowedTools) {
             return false
         }
+        AgentConsolidatedTools.find(toolName)?.let { spec ->
+            return spec.members.any { isMemberAllowed(spec.name, it.legacyName) }
+        }
         val customAllowlist = explicitTools
         if (customAllowlist != null) {
             if (toolName in customAllowlist) return true
-            if ("personal_data" in customAllowlist &&
-                (toolName in PersonalSearchTools.names || toolName in AgentPhoneToolCatalog.reads)
-            ) {
+            if ("personal_data" in customAllowlist && isPersonalDataLegacyTool(toolName)) {
                 return true
             }
             if ("*" in customAllowlist) {
@@ -63,7 +79,26 @@ internal data class SubagentProfile(
             }
             return false
         }
-        if (toolName in READ_ONLY_TOOLS || toolName in PersonalSearchTools.names || toolName in AgentPhoneToolCatalog.reads) {
+        return isLegacyToolAllowedWithoutAllowlist(toolName)
+    }
+
+    private fun isMemberAllowed(consolidatedName: String, legacyName: String): Boolean {
+        if (legacyName in FORBIDDEN_TOOLS || legacyName in disallowedTools) return false
+        val customAllowlist = explicitTools
+        if (customAllowlist != null) {
+            if (consolidatedName in customAllowlist || legacyName in customAllowlist) return true
+            if ("personal_data" in customAllowlist && isPersonalDataLegacyTool(legacyName)) return true
+            if ("*" in customAllowlist) return legacyName !in DEFAULT_DEVICE_WRITE_TOOLS
+            return false
+        }
+        return isLegacyToolAllowedWithoutAllowlist(legacyName)
+    }
+
+    private fun isPersonalDataLegacyTool(toolName: String): Boolean =
+        toolName in PersonalSearchTools.names || toolName in AgentPhoneToolCatalog.reads
+
+    private fun isLegacyToolAllowedWithoutAllowlist(toolName: String): Boolean {
+        if (toolName in READ_ONLY_TOOLS || isPersonalDataLegacyTool(toolName)) {
             return true
         }
         if (!allowWriteFilesAndTerminal) return false
@@ -123,6 +158,7 @@ internal data class SubagentProfile(
             "grep_files",
             "read_image",
             "web_search",
+            io.github.mangi.eta.agent.inspect.AppInspectToolCatalog.TOOL_NAME,
             "fetch_url",
             "get_current_context",
             "search_apps",
@@ -181,6 +217,7 @@ internal data class SubagentProfile(
          * 的 `tools` 列表里显式点名放行（`FORBIDDEN_TOOLS` 除外）。
          */
         val DEFAULT_DEVICE_WRITE_TOOLS: Set<String> = AgentPhoneToolCatalog.writes + setOf(
+            "device_control",
             "set_setting",
             "set_device_state",
             "app_state_control",

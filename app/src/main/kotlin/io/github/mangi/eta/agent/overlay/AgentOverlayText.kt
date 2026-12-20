@@ -56,6 +56,7 @@ internal fun toolDisplayName(resources: Resources, name: String): String {
 @StringRes
 internal fun toolDisplayNameResource(name: String): Int? = when (name) {
     "observe_screen" -> R.string.tool_observe_screen
+    "app_inspect" -> R.string.tool_app_inspect
     "release_gui" -> R.string.tool_release_gui
     "present_to_user" -> R.string.tool_present_to_user
     "tap" -> R.string.tool_tap
@@ -83,9 +84,11 @@ internal fun toolDisplayNameResource(name: String): Int? = when (name) {
     "open_uri" -> R.string.tool_open_uri
     "browser_use" -> R.string.tool_browser_use
     "web_search" -> R.string.tool_web_search
+    "image_search" -> R.string.tool_image_search
     "fetch_url" -> R.string.tool_fetch_url
     "generate_image" -> R.string.tool_generate_image
     "update_task_list" -> R.string.tool_update_task_list
+    "ask_user_question" -> R.string.tool_ask_user_question
     "terminal" -> R.string.tool_terminal
     "terminal_job" -> R.string.tool_terminal_job
     "terminal_daemon" -> R.string.tool_terminal_daemon
@@ -118,5 +121,13 @@ internal fun toolDisplayNameResource(name: String): Int? = when (name) {
     "set_device_state" -> R.string.tool_set_device_state
     "app_state_control" -> R.string.tool_app_state_control
     "get_logcat" -> R.string.tool_get_logcat
+    "device_info" -> R.string.ui_misc_tool_device_info
+    "device_control" -> R.string.ui_misc_tool_device_control
+    "calendar" -> R.string.ui_misc_tool_calendar
+    "alarm" -> R.string.ui_misc_tool_alarm
+    "note" -> R.string.ui_misc_tool_note
+    "personal_search" -> R.string.ui_misc_tool_personal_search
+    "personal_activity" -> R.string.ui_misc_tool_personal_activity
+    "read_credentials" -> R.string.ui_misc_tool_read_credentials
     else -> null
 }

@@ -35,7 +35,7 @@ jobs:
 
       - name: Lint 与单元测试
         run: >-
-          ./gradlew --no-daemon --no-configuration-cache --continue
+          ./gradlew --no-daemon --no-configuration-cache --max-workers=1 --continue
           :app:lintDebug :app:testDebugUnitTest
 
       - name: 上传检查报告
@@ -91,7 +91,7 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then
             metadata_arg=("-Peta.buildMetadata=${GITHUB_SHA::7}")
           fi
-          ./gradlew --no-daemon --no-configuration-cache "${metadata_arg[@]}" \
+          ./gradlew --no-daemon --no-configuration-cache --max-workers=1 "${metadata_arg[@]}" \
             :app:assembleDebug :app:assembleRelease :app:assembleCoexist
 
       - name: 验证并整理 APK

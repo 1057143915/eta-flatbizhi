@@ -32,7 +32,7 @@ internal object AgentToolRequirements {
         }
         register(
             RootRequirement.NONE,
-            "get_current_context", "search_apps", "launch_app", "present_to_user", "open_uri", "browser_use", "web_search", "fetch_url",
+            "get_current_context", "search_apps", "launch_app", "present_to_user", "open_uri", "browser_use", "web_search", "image_search", "fetch_url",
             "observe_screen", "release_gui", "tap", "tap_area", "tap_element", "long_press",
             "long_press_element", "swipe", "scroll", "scroll_element", "type_text", "input_text",
             "replace_text", "clear_text", "set_clipboard", "get_clipboard", "paste_text",
@@ -44,7 +44,7 @@ internal object AgentToolRequirements {
             "skills_list", "skills_read", "skills_read_resource", "skills_list_curated",
             "skills_inspect_github", "skills_install_from_github",
             "plugin_list", "plugin_validate", "plugin_stage_install",
-            "generate_image", "update_task_list",
+            "generate_image", "update_task_list", "ask_user_question",
         )
         register(
             RootRequirement.PARTIAL,
@@ -62,6 +62,7 @@ internal object AgentToolRequirements {
             "search_downloads", "search_notes", "search_coloros_recordings",
             "search_recording_summaries", "search_system_memories", "search_saved_places",
             "search_qq_chat_images", "search_wechat_chat_images",
+            io.github.mangi.eta.agent.inspect.AppInspectToolCatalog.TOOL_NAME,
         )
         PersonalSearchTools.names.forEach { put(it, LocalToolRequirement(RootRequirement.REQUIRED, colorOs = true)) }
         AgentPhoneToolCatalog.entries.forEach { entry ->
@@ -102,6 +103,33 @@ internal object AgentToolRequirements {
         listOf("search_system_memories", "search_saved_places", "search_personal_orders").forEach { name ->
             put(name, getValue(name).copy(lsposedRequirement = LsposedRequirement.OPTIONAL))
         }
+        // 领域归并工具的能力要求统一从其子动作派生，不手工重复维护。
+        AgentConsolidatedTools.specs.forEach { spec ->
+            val memberReqs = spec.members.map { getValue(it.legacyName) }
+            val rootReq = when {
+                memberReqs.all { it.rootRequirement == RootRequirement.NONE } -> RootRequirement.NONE
+                memberReqs.all { it.rootRequirement == RootRequirement.REQUIRED } -> RootRequirement.REQUIRED
+                else -> RootRequirement.PARTIAL
+            }
+            val lsposed = when {
+                memberReqs.all { it.lsposedRequirement == LsposedRequirement.REQUIRED } -> LsposedRequirement.REQUIRED
+                memberReqs.any { it.lsposedRequirement == LsposedRequirement.OPTIONAL } -> LsposedRequirement.OPTIONAL
+                else -> LsposedRequirement.NONE
+            }
+            val distinctAccess = memberReqs.map { it.systemAccess }.toSet()
+            check(
+                put(
+                    spec.name,
+                    LocalToolRequirement(
+                        rootRequirement = rootReq,
+                        lsposedRequirement = lsposed,
+                        accessibility = memberReqs.all { it.accessibility },
+                        systemAccess = distinctAccess.singleOrNull() ?: ToolSystemAccess.NONE,
+                        colorOs = memberReqs.all { it.colorOs },
+                    ),
+                ) == null,
+            ) { "Duplicate tool: ${spec.name}" }
+        }
     }
 
     val toolNames: Set<String> get() = definitions.keys
@@ -121,6 +149,13 @@ internal object AgentToolRequirements {
 
     fun rootDenied(name: String, arguments: JSONObject, rootAvailable: Boolean): Boolean {
         if (rootAvailable) return false
+        if (AgentConsolidatedTools.find(name) != null) {
+            return when (val resolved = AgentConsolidatedTools.resolve(name, arguments)) {
+                is AgentConsolidatedTools.Resolution.Matched ->
+                    rootDenied(resolved.legacyName, resolved.legacyArgs, false)
+                is AgentConsolidatedTools.Resolution.InvalidSelector -> false
+            }
+        }
         if (rootRequirement(name) == RootRequirement.REQUIRED) return true
         return when (name) {
             "press_key" -> arguments.optString("button").equals("PASTE", ignoreCase = true)
@@ -135,7 +170,13 @@ internal object AgentToolRequirements {
             val name = original.getJSONObject("function").getString("name")
             val requirement = rootRequirement(name)
             if (!rootAvailable && requirement == RootRequirement.REQUIRED) continue
-            val tool = JSONObject(original.toString())
+            val tool = if (!rootAvailable && AgentConsolidatedTools.find(name) != null) {
+                AgentConsolidatedTools.filterTool(original) { member ->
+                    rootRequirement(member.legacyName) != RootRequirement.REQUIRED
+                } ?: continue
+            } else {
+                JSONObject(original.toString())
+            }
             if (!rootAvailable) projectUnprivileged(tool.getJSONObject("function"))
             result.put(tool)
         }

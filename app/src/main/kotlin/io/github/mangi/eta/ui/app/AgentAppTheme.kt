@@ -15,10 +15,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import io.github.mangi.eta.data.model.AppearanceAccentColor
 import io.github.mangi.eta.data.model.AppearancePaletteStyle
 import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.data.model.AppearanceThemeMode
+import io.github.mangi.eta.data.model.DEFAULT_INTERFACE_SCALE
+import io.github.mangi.eta.data.model.normalizeInterfaceScale
 import io.github.mangi.eta.ui.components.DemandSceneBackdrop
 import io.github.mangi.eta.ui.components.TopLayerHost
 import io.github.mangi.eta.ui.components.TopLayerState
@@ -39,6 +43,8 @@ import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.MiuixPopupHost
 fun AgentAppTheme(
     appearance: AppearanceSettings,
     provideGlassHost: Boolean = false,
+    captureSceneBackdrop: Boolean = provideGlassHost,
+    applyInterfaceScale: Boolean = true,
     onResolvedDarkModeChange: (Boolean) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
@@ -97,21 +103,35 @@ fun AgentAppTheme(
         }
 
         MiuixTheme(colors = themedColors) {
+            val platformDensity = LocalDensity.current
+            val scale = normalizeInterfaceScale(appearance.interfaceScale)
+            val appDensity = remember(platformDensity, scale, applyInterfaceScale) {
+                if (applyInterfaceScale && scale != DEFAULT_INTERFACE_SCALE) {
+                    Density(
+                        density = platformDensity.density * scale,
+                        fontScale = platformDensity.fontScale,
+                    )
+                } else {
+                    platformDensity
+                }
+            }
             CompositionLocalProvider(
                 LocalContentColor provides themedColors.onBackground,
                 LocalAppearanceSettings provides appearance,
+                LocalPlatformDensity provides platformDensity,
+                LocalDensity provides appDensity,
             ) {
                 if (provideGlassHost) {
                     val surfaceColor = themedColors.surface
-                    val delegateBackdrop = rememberGlassBackdrop(surfaceColor)
+                    val delegateBackdrop = if (captureSceneBackdrop) rememberGlassBackdrop(surfaceColor) else null
                     val sceneBackdrop = remember(delegateBackdrop, surfaceColor) {
                         delegateBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = surfaceColor) }
                     }
                     val topLayer = remember { TopLayerState() }
                     var hasActiveMiuixPopup by remember { mutableStateOf(false) }
                     var hasActiveTopLayerOverlay by remember { mutableStateOf(false) }
-                    val hasActiveOverlay = hasActiveMiuixPopup || hasActiveTopLayerOverlay
-                    val captureActive = hasActiveOverlay || sceneBackdrop?.isActive == true
+                    val hasActiveOverlay = captureSceneBackdrop && (hasActiveMiuixPopup || hasActiveTopLayerOverlay)
+                    val captureActive = captureSceneBackdrop && (hasActiveOverlay || sceneBackdrop?.isActive == true)
                     if (sceneBackdrop != null) {
                         SideEffect {
                             sceneBackdrop.setDelegateAttached(captureActive)
@@ -131,7 +151,9 @@ fun AgentAppTheme(
                         popupHost = {
                             Box(
                                 modifier = Modifier.onSizeChanged { size ->
-                                    hasActiveMiuixPopup = size.width > 0 && size.height > 0
+                                    if (captureSceneBackdrop) {
+                                        hasActiveMiuixPopup = size.width > 0 && size.height > 0
+                                    }
                                 },
                             ) {
                                 MiuixPopupHost()
@@ -154,7 +176,9 @@ fun AgentAppTheme(
                                 }
                                 TopLayerHost(
                                     state = topLayer,
-                                    onActiveOverlayChanged = { hasActiveTopLayerOverlay = it },
+                                    onActiveOverlayChanged = {
+                                        if (captureSceneBackdrop) hasActiveTopLayerOverlay = it
+                                    },
                                 )
                             }
                         }

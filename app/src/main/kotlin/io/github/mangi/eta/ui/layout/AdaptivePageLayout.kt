@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import io.github.mangi.eta.ui.app.LocalPlatformDensity
 import kotlin.math.roundToInt
 
 private val WideScreenMinWidth = 600.dp
@@ -36,7 +37,7 @@ private val FloatingBottomMaxCornerTotalPadding = 26.dp
 @Composable
 fun rememberIsWideScreen(): Boolean {
     val containerSize = LocalWindowInfo.current.containerSize
-    val density = LocalDensity.current
+    val density = LocalPlatformDensity.current ?: LocalDensity.current
     return isWideScreen(containerSize.width, density)
 }
 
@@ -88,6 +89,7 @@ fun rememberFloatingBottomBarInsets(
     maxCornerTotalPadding: Dp = FloatingBottomMaxCornerTotalPadding,
 ): WindowInsets {
     val view = LocalView.current
+    val platformDensity = LocalPlatformDensity.current
     var attachVersion by remember(view) {
         mutableIntStateOf(if (view.isAttachedToWindow) 1 else 0)
     }
@@ -111,6 +113,7 @@ fun rememberFloatingBottomBarInsets(
         view,
         attachVersion,
         baseInsets,
+        platformDensity,
         fixedBottomPadding,
         minTotalPadding,
         maxCornerTotalPadding,
@@ -118,6 +121,7 @@ fun rememberFloatingBottomBarInsets(
         FloatingBottomBarWindowInsets(
             view = view,
             baseInsets = baseInsets,
+            platformDensity = platformDensity,
             fixedBottomPadding = fixedBottomPadding,
             minTotalPadding = minTotalPadding,
             maxCornerTotalPadding = maxCornerTotalPadding,
@@ -157,6 +161,7 @@ private fun readBottomScreenCornerRadiusPx(view: View): Int {
 private class FloatingBottomBarWindowInsets(
     private val view: View,
     private val baseInsets: WindowInsets,
+    private val platformDensity: Density?,
     private val fixedBottomPadding: Dp,
     private val minTotalPadding: Dp,
     private val maxCornerTotalPadding: Dp,
@@ -175,7 +180,7 @@ private class FloatingBottomBarWindowInsets(
         val cornerRadiusPx = readBottomScreenCornerRadiusPx(view)
         val fixedBottomPx = with(density) { fixedBottomPadding.roundToPx() }
         val minTotalPx = with(density) { minTotalPadding.roundToPx() }
-        val maxCornerTotalPx = with(density) { maxCornerTotalPadding.roundToPx() }
+        val maxCornerTotalPx = with(platformDensity ?: density) { maxCornerTotalPadding.roundToPx() }
         return computeFloatingBottomExtraInsetPx(
             baseBottomInsetPx = baseBottomPx,
             bottomCornerRadiusPx = cornerRadiusPx,
@@ -190,6 +195,7 @@ private class FloatingBottomBarWindowInsets(
         if (other !is FloatingBottomBarWindowInsets) return false
         return view === other.view &&
             baseInsets == other.baseInsets &&
+            platformDensity == other.platformDensity &&
             fixedBottomPadding == other.fixedBottomPadding &&
             minTotalPadding == other.minTotalPadding &&
             maxCornerTotalPadding == other.maxCornerTotalPadding
@@ -198,6 +204,7 @@ private class FloatingBottomBarWindowInsets(
     override fun hashCode(): Int {
         var result = System.identityHashCode(view)
         result = 31 * result + baseInsets.hashCode()
+        result = 31 * result + (platformDensity?.hashCode() ?: 0)
         result = 31 * result + fixedBottomPadding.hashCode()
         result = 31 * result + minTotalPadding.hashCode()
         result = 31 * result + maxCornerTotalPadding.hashCode()

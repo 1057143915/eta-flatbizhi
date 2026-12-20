@@ -5,14 +5,19 @@ import io.github.mangi.eta.agent.model.AssistantScreenContextProjection
 
 import android.content.ComponentName
 import android.content.Intent
+import android.os.Binder
 import android.os.Bundle
+import android.os.Message
+import android.os.Messenger
 import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import io.github.mangi.eta.BuildConfig
 import io.github.mangi.eta.agent.model.AgentConversationCodec
+import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
+import io.github.mangi.eta.agent.terminal.files.FileActivityPayload
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.data.model.CustomBody
 import io.github.mangi.eta.data.model.CustomHeader
@@ -125,6 +130,10 @@ internal object AgentRuntimeWire {
     private const val KEY_MODEL = "model"
     private const val KEY_MODEL_DISPLAY_NAME = "model_display_name"
     private const val KEY_CONTEXT_WINDOW = "context_window"
+    private const val KEY_MAX_OUTPUT_TOKENS = "max_output_tokens"
+    private const val KEY_SUPPORTS_IMAGE_INPUT = "supports_image_input"
+    private const val KEY_SUPPORTS_TEMPERATURE = "supports_temperature"
+    private const val KEY_REASONING_REPLAY_FIELD = "reasoning_replay_field"
     private const val KEY_AUTO_COMPACTION_ENABLED = "auto_compaction_enabled"
     private const val KEY_SYSTEM_PROMPT = "system_prompt"
     private const val KEY_ANTHROPIC_VERSION = "anthropic_version"
@@ -138,6 +147,8 @@ internal object AgentRuntimeWire {
     private const val KEY_DEVICE_DIRECT_TOOLS = "device_direct_tools"
     private const val KEY_DEVICE_SENSITIVE_READ_TOOLS = "device_sensitive_read_tools"
     private const val KEY_DEVICE_SENSITIVE_ACTION_TOOLS = "device_sensitive_action_tools"
+    private const val KEY_APP_INSPECT_TOOLS = "app_inspect_tools"
+    private const val KEY_APP_INSPECT_ADVANCED = "app_inspect_advanced"
     private const val KEY_SUBAGENT_TOOLS = "subagent_tools"
     private const val KEY_THINKING_ENABLED = "thinking_enabled"
     private const val KEY_REASONING_EFFORT = "reasoning_effort"
@@ -180,6 +191,8 @@ internal object AgentRuntimeWire {
     private const val MAX_RESULT_REASONING_CHARS = 32_000
     private const val MAX_DRAIN_CONTENT_CHARS = 16_000
     private const val MAX_DRAIN_REASONING_CHARS = 4_000
+    private const val MAX_COMPACTION_SUMMARY_WIRE_CHARS = 32_000
+    private const val MAX_COMPACTION_ERROR_WIRE_CHARS = 512
     private const val TRUNCATED_SUFFIX = "\n\n[跨进程结果过长，已截断]"
     private const val MAX_START_REQUEST_PARCEL_BYTES = 768 * 1024
 
@@ -352,6 +365,10 @@ internal object AgentRuntimeWire {
         putString("operation", request.operation)
         request.rewriteTargetMessageId?.let { putString("rewrite_target_message_id", it) }
         request.config.contextWindow?.let { putInt(KEY_CONTEXT_WINDOW, it) }
+        request.config.maxOutputTokens?.let { putInt(KEY_MAX_OUTPUT_TOKENS, it) }
+        putBoolean(KEY_SUPPORTS_IMAGE_INPUT, request.config.supportsImageInput)
+        request.config.supportsTemperature?.let { putBoolean(KEY_SUPPORTS_TEMPERATURE, it) }
+        request.config.reasoningReplayField?.let { putString(KEY_REASONING_REPLAY_FIELD, it) }
         putBoolean(KEY_AUTO_COMPACTION_ENABLED, request.config.autoCompactionEnabled)
         AgentWireText.put(this, KEY_SYSTEM_PROMPT, request.config.systemPrompt, payloadDirectory)
         putString(KEY_ANTHROPIC_VERSION, request.config.anthropicVersion)
@@ -365,6 +382,8 @@ internal object AgentRuntimeWire {
         putBoolean(KEY_DEVICE_DIRECT_TOOLS, request.config.deviceDirectTools)
         putBoolean(KEY_DEVICE_SENSITIVE_READ_TOOLS, request.config.deviceSensitiveReadTools)
         putBoolean(KEY_DEVICE_SENSITIVE_ACTION_TOOLS, request.config.deviceSensitiveActionTools)
+        putBoolean(KEY_APP_INSPECT_TOOLS, request.config.appInspectTools)
+        putBoolean(KEY_APP_INSPECT_ADVANCED, request.config.appInspectAdvanced)
         putBoolean(KEY_SUBAGENT_TOOLS, request.config.subagentTools)
         putBoolean(KEY_THINKING_ENABLED, request.config.effectiveReasoningEffort.enablesReasoning)
         putString(KEY_REASONING_EFFORT, request.config.effectiveReasoningEffort.wireValue)
@@ -431,6 +450,53 @@ internal object AgentRuntimeWire {
         }
     }
 
+    /**
+     * 发送 `MSG_START_RUN`。
+     *
+     * 同进程 [Messenger] 不经过 Binder Parcel 序列化，必须像 [AgentWireText] 一样显式复制图片描述符所有权，
+     * 使调用方在发送返回后即可立即关闭自身的传输资源，无需与 Runtime 后台物化竞态。
+     */
+    fun sendStartRequest(target: Messenger, message: Message) {
+        val original = message.data
+        var localCopy: Bundle? = null
+        var sentThroughWireText = false
+        try {
+            if (target.binder is Binder) {
+                val copy = duplicateImageDescriptorsForLocalSend(original)
+                localCopy = copy
+                message.data = copy
+            }
+            sentThroughWireText = true
+            AgentWireText.send(target, message)
+            localCopy = null
+        } finally {
+            localCopy?.let(::closeImageDescriptors)
+            if (!sentThroughWireText) AgentWireText.close(original)
+        }
+    }
+
+    private fun duplicateImageDescriptorsForLocalSend(bundle: Bundle): Bundle {
+        val copy = Bundle(bundle)
+        val images = bundle.getParcelableArrayList(KEY_IMAGES, Bundle::class.java) ?: return copy
+        val copiedImages = ArrayList<Bundle>(images.size)
+        try {
+            images.forEach { image ->
+                val imageCopy = Bundle(image)
+                image.getParcelable(KEY_IMAGE_FD, ParcelFileDescriptor::class.java)?.let { fd ->
+                    imageCopy.putParcelable(KEY_IMAGE_FD, fd.dup())
+                }
+                copiedImages += imageCopy
+            }
+            copy.putParcelableArrayList(KEY_IMAGES, copiedImages)
+            return copy
+        } catch (throwable: Throwable) {
+            copiedImages.forEach { image ->
+                runCatching { image.getParcelable(KEY_IMAGE_FD, ParcelFileDescriptor::class.java)?.close() }
+            }
+            throw throwable
+        }
+    }
+
     /** 拒绝或解析失败的请求不会进入 [IncomingRunRequest]，需显式释放其中的描述符。 */
     fun closeImageDescriptors(bundle: Bundle?) {
         bundle?.let(AgentWireText::close)
@@ -491,6 +557,14 @@ internal object AgentRuntimeWire {
                 model = bundle.getString(KEY_MODEL).orEmpty(),
                 modelDisplayName = bundle.getString(KEY_MODEL_DISPLAY_NAME).orEmpty(),
                 contextWindow = bundle.optionalInt(KEY_CONTEXT_WINDOW),
+                maxOutputTokens = bundle.optionalInt(KEY_MAX_OUTPUT_TOKENS),
+                supportsImageInput = bundle.getBoolean(KEY_SUPPORTS_IMAGE_INPUT, true),
+                supportsTemperature = if (bundle.containsKey(KEY_SUPPORTS_TEMPERATURE)) {
+                    bundle.getBoolean(KEY_SUPPORTS_TEMPERATURE)
+                } else {
+                    null
+                },
+                reasoningReplayField = bundle.getString(KEY_REASONING_REPLAY_FIELD)?.trim()?.takeIf(String::isNotEmpty),
                 autoCompactionEnabled = bundle.getBoolean(
                     KEY_AUTO_COMPACTION_ENABLED,
                     Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
@@ -522,6 +596,8 @@ internal object AgentRuntimeWire {
                     bundle.getBoolean(KEY_DEVICE_SENSITIVE_READ_TOOLS, false),
                 deviceSensitiveActionTools =
                     bundle.getBoolean(KEY_DEVICE_SENSITIVE_ACTION_TOOLS, false),
+                appInspectTools = bundle.getBoolean(KEY_APP_INSPECT_TOOLS, false),
+                appInspectAdvanced = bundle.getBoolean(KEY_APP_INSPECT_ADVANCED, false),
                 subagentTools = bundle.getBoolean(
                     KEY_SUBAGENT_TOOLS,
                     Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
@@ -761,6 +837,15 @@ internal object AgentRuntimeWire {
                 event.tokensAfter?.let { putInt("tokens_after", it) }
                 putString("reason_code", event.reasonCode)
                 if (event.archiveId.isNotBlank()) putString("compaction_archive_id", event.archiveId)
+                if (event.summaryText.isNotBlank()) {
+                    putString("compaction_summary", event.summaryText.take(MAX_COMPACTION_SUMMARY_WIRE_CHARS))
+                }
+                if (event.coveredUserTurns > 0) {
+                    putInt("compaction_covered_turns", event.coveredUserTurns)
+                }
+                if (event.errorDetail.isNotBlank()) {
+                    putString("compaction_error_detail", event.errorDetail.take(MAX_COMPACTION_ERROR_WIRE_CHARS))
+                }
                 event.usage?.takeUnless { it.isEmpty }?.let { putTokenUsage(it, prefix = "compaction_usage_") }
             }
 
@@ -845,10 +930,12 @@ internal object AgentRuntimeWire {
                 putString("name", event.name)
                 putString("args_preview", event.argsPreview)
                 event.command?.let { raw ->
-                    val safeCommand = if (event.name == AgentSubagentToolCatalog.TOOL_NAME) {
-                        SubagentActivitySnapshot.sanitizeForWire(raw, MAX_DRAIN_CONTENT_CHARS) ?: raw
-                    } else {
-                        raw
+                    val safeCommand = when (event.name) {
+                        AgentSubagentToolCatalog.TOOL_NAME ->
+                            SubagentActivitySnapshot.sanitizeForWire(raw, MAX_DRAIN_CONTENT_CHARS) ?: raw
+                        in AgentFileToolCatalog.names ->
+                            FileActivityPayload.sanitizeForWire(raw, MAX_DRAIN_CONTENT_CHARS) ?: raw
+                        else -> raw
                     }
                     putString("command", safeCommand)
                 }
@@ -864,11 +951,14 @@ internal object AgentRuntimeWire {
                 putInt("image_bytes", event.imageBytes)
                 event.success?.let { putBoolean("success", it) }
                 event.command?.let { raw ->
-                    val safeCommand = if (event.name == AgentSubagentToolCatalog.TOOL_NAME) {
-                        SubagentActivitySnapshot.sanitizeForWire(raw, MAX_DRAIN_CONTENT_CHARS)
-                            ?: raw.boundedText(MAX_DRAIN_CONTENT_CHARS)
-                    } else {
-                        raw.boundedText(MAX_DRAIN_CONTENT_CHARS)
+                    val safeCommand = when (event.name) {
+                        AgentSubagentToolCatalog.TOOL_NAME ->
+                            SubagentActivitySnapshot.sanitizeForWire(raw, MAX_DRAIN_CONTENT_CHARS)
+                                ?: raw.boundedText(MAX_DRAIN_CONTENT_CHARS)
+                        in AgentFileToolCatalog.names ->
+                            FileActivityPayload.sanitizeForWire(raw, MAX_DRAIN_CONTENT_CHARS)
+                                ?: raw.boundedText(MAX_DRAIN_CONTENT_CHARS)
+                        else -> raw.boundedText(MAX_DRAIN_CONTENT_CHARS)
                     }
                     putString("command", safeCommand)
                 }
@@ -947,11 +1037,14 @@ internal object AgentRuntimeWire {
             reasonCode = bundle.getString("reason_code").orEmpty(),
             usage = bundle.getTokenUsage(prefix = "compaction_usage_").takeUnless { it.isEmpty },
             archiveId = bundle.getString("compaction_archive_id").orEmpty(),
+            summaryText = bundle.getString("compaction_summary").orEmpty(),
+            coveredUserTurns = bundle.getInt("compaction_covered_turns", 0),
+            errorDetail = bundle.getString("compaction_error_detail").orEmpty(),
         )
         "model_retry_scheduled" -> AgentEvent.ModelRetryScheduled(
             round = bundle.getInt("round"),
             attempt = bundle.getInt("attempt", 1),
-            maxAttempts = bundle.getInt("max_attempts", 3),
+            maxAttempts = bundle.getInt("max_attempts", 8),
             delayMs = bundle.getInt("delay_ms", 2_000),
             reasonCode = bundle.getString("reason_code").orEmpty(),
         )

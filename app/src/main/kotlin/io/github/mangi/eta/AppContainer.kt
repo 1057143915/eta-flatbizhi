@@ -69,6 +69,8 @@ internal class AppContainer(
             runCatching { MagpieGroupImporter.syncIfDue(appContext) }
         }
         applicationScope.launch {
+            // 先完成 Root 探测再恢复后台命令，避免无法探活的 root 任务在启动阶段被误判或漏判。
+            runCatching { RootAccess.refresh(appContext) }
             TerminalRuntime.backgroundJobs(appContext).resume()
         }
         applicationScope.launch {

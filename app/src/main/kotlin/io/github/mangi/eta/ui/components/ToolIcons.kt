@@ -3,6 +3,7 @@ package io.github.mangi.eta.ui.components
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.automirrored.rounded.Backspace
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.ManageSearch
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ScreenshotMonitor
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Smartphone
@@ -62,6 +64,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 
 internal fun iconForTool(toolId: String): ImageVector = when (toolId) {
     "observe", "observe_screen" -> Icons.Rounded.DocumentScanner
+    "app_inspect" -> Icons.Rounded.Security
     "click", "tap", "tap_element" -> Icons.Rounded.AdsClick
     "tap_area" -> Icons.Rounded.MyLocation
     "long_press", "long_press_element" -> Icons.Rounded.TouchApp
@@ -79,6 +82,7 @@ internal fun iconForTool(toolId: String): ImageVector = when (toolId) {
     "open_uri" -> Icons.AutoMirrored.Rounded.OpenInNew
     "browser_use", "网页浏览", "網頁瀏覽", "Web browsing", "Browse web" -> Icons.Rounded.Language
     "web_search", "web_search_call", "网页搜索", "網頁搜尋", "Web search" -> Icons.Rounded.TravelExplore
+    "image_search", "搜图", "搜尋圖片", "Image search" -> Icons.Rounded.Image
     "browser_read" -> Icons.AutoMirrored.Rounded.MenuBook
     "fetch_url" -> Icons.AutoMirrored.Rounded.Article
     "browser_interact" -> Icons.Rounded.AdsClick
@@ -96,27 +100,30 @@ internal fun iconForTool(toolId: String): ImageVector = when (toolId) {
     "open_system_panel" -> Icons.Rounded.WebAsset
     "read_image" -> Icons.Rounded.Image
     "update_task_list" -> Icons.Rounded.Checklist
+    "ask_user_question" -> Icons.AutoMirrored.Rounded.HelpOutline
     "skills_list", "skills_read", "skills_read_resource",
     "skills_list_curated", "skills_inspect_github", "skills_install_from_github",
     "plugin_list", "plugin_validate", "plugin_stage_install",
         -> Icons.Rounded.Extension
-    "set_alarm", "set_timer", "list_alarms", "list_active_timers" ->
+    "set_alarm", "set_timer", "list_alarms", "list_active_timers", "alarm" ->
         Icons.Rounded.Alarm
-    "device_status", "set_device_state", "get_device_environment" ->
+    "device_info", "device_status", "set_device_state", "get_device_environment" ->
         Icons.Rounded.Smartphone
+    "device_control", "get_setting", "set_setting" -> Icons.Rounded.Settings
+    "calendar", "search_calendar_events" -> Icons.Rounded.CalendarMonth
+    "note", "search_notes", "search_coloros_notes" -> Icons.AutoMirrored.Rounded.StickyNote2
+    "personal_search" -> Icons.Rounded.Search
+    "personal_activity", "get_health_summary", "recent_app_activity", "app_usage_summary" ->
+        Icons.Rounded.Insights
+    "read_credentials", "read_sms_code" -> Icons.Rounded.Key
     "network_info", "wifi_credentials" -> Icons.Rounded.Wifi
     "media_control" -> Icons.Rounded.PlayArrow
     "set_volume" -> Icons.AutoMirrored.Rounded.VolumeUp
     "top_memory_apps", "top_storage_apps" -> Icons.Rounded.Layers
-    "read_sms_code" -> Icons.Rounded.Key
     "recent_notifications", "search_notification_history" -> Icons.Rounded.Notifications
-    "get_setting", "set_setting" -> Icons.Rounded.Settings
     "inspect_app", "app_state_control" -> Icons.Rounded.AdminPanelSettings
     "get_logcat" -> Icons.Rounded.Description
     "get_current_location", "search_saved_places" -> Icons.Rounded.LocationOn
-    "get_health_summary" -> Icons.Rounded.MonitorHeart
-    "recent_app_activity", "app_usage_summary" -> Icons.Rounded.Insights
-    "search_calendar_events" -> Icons.Rounded.CalendarMonth
     "search_contacts" -> Icons.Rounded.Contacts
     "search_call_history" -> Icons.Rounded.Phone
     "search_messages" -> Icons.Rounded.ChatBubble
@@ -128,7 +135,6 @@ internal fun iconForTool(toolId: String): ImageVector = when (toolId) {
     "search_files" -> Icons.Rounded.FolderOpen
     "search_downloads" -> Icons.Rounded.Download
     "search_clipboard_history" -> Icons.Rounded.ContentPaste
-    "search_notes", "search_coloros_notes" -> Icons.AutoMirrored.Rounded.StickyNote2
     "search_system_memories", "search_coloros_memories" -> Icons.Rounded.Psychology
     "search_personal_orders" -> Icons.Rounded.ShoppingBag
     "terminal", "terminal_job", "terminal_daemon", "run_command" -> Icons.Rounded.Terminal

@@ -1,6 +1,7 @@
 package io.github.mangi.eta.agent.subagent
 
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.device.AgentDeviceProfile
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.AgentModelExecutionException
@@ -10,6 +11,7 @@ import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.agent.skill.SkillContext
 import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
+import io.github.mangi.eta.agent.terminal.files.FileActivityPayload
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.core.AppStrings
 import org.json.JSONArray
@@ -28,6 +30,7 @@ internal class SubagentExecutor(
     private val memoryContext: AgentMemoryContext,
     private val mcpTools: JSONArray,
     private val executionContext: TerminalExecutionContext?,
+    private val deviceProfile: AgentDeviceProfile? = null,
     private val onProgress: (AgentEvent.SubagentProgress) -> Unit,
     private val nanoTime: () -> Long = System::nanoTime,
 ) {
@@ -140,7 +143,7 @@ internal class SubagentExecutor(
 
         val childToolExecutor = AgentModelClient.ToolExecutor { subCall ->
             childController.throwIfCancelled()
-            if (!profile.isToolAllowed(subCall.name)) {
+            if (!profile.isToolAllowed(subCall.name, subCall.argumentsJson)) {
                 AgentModelClient.ToolResult(
                     content = JSONObject()
                         .put("ok", false)
@@ -175,6 +178,7 @@ internal class SubagentExecutor(
                 capabilitiesProvider = capabilitiesProvider,
                 sessionId = "$conversationKey-$subagentId",
                 operationId = "${toolCall.id}-$subagentId",
+                deviceProfile = deviceProfile,
                 toolFilter = profile::filterTools,
                 onEvent = { childEvent ->
                     val force = tracker.onChildEvent(childEvent)
@@ -493,7 +497,9 @@ internal class SubagentExecutor(
                     finishRunningThinkingSteps()
                     val stepId = "tool-${event.round}-${event.toolCallId}"
                     val title = event.argsPreview.ifBlank { event.name }
-                    val detail = event.command?.trim().orEmpty().takeUtf16Safe(MAX_STEP_DETAIL_CHARS)
+                    val readableCommand = FileActivityPayload.decode(event.command)?.oneLineSummary()
+                        ?: event.command?.trim().orEmpty()
+                    val detail = readableCommand.takeUtf16Safe(MAX_STEP_DETAIL_CHARS)
                     if (steps.none { it.id == stepId }) {
                         totalToolSteps += 1
                         steps += SubagentStepSnapshot(
@@ -519,8 +525,11 @@ internal class SubagentExecutor(
                     }
                     if (existingIndex >= 0) {
                         val current = steps[existingIndex]
+                        val headDetail = FileActivityPayload.decode(event.command)?.oneLineSummary()
+                            ?.takeIf { it.isNotBlank() }
+                            ?: current.detail.takeIf { it.isNotBlank() }
                         val combinedDetail = listOfNotNull(
-                            current.detail.takeIf { it.isNotBlank() },
+                            headDetail,
                             event.resultSummary.trim().takeIf { it.isNotBlank() },
                         ).joinToString("\n").takeUtf16Safe(MAX_STEP_DETAIL_CHARS)
                         steps[existingIndex] = current.copy(
@@ -554,6 +563,18 @@ internal class SubagentExecutor(
                         }
                     }
                     false
+                }
+
+                is AgentEvent.ModelRetryScheduled -> {
+                    val delaySeconds = (event.delayMs / 1_000).coerceAtLeast(1)
+                    currentAction = AppStrings.get(
+                        R.string.subagent_i18n_action_retrying,
+                        "模型暂时不可用，%1\$d 秒后重试（%2\$d/%3\$d）…",
+                        delaySeconds,
+                        event.attempt,
+                        event.maxAttempts,
+                    )
+                    true
                 }
 
                 else -> false

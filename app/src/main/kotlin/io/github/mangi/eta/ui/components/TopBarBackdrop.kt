@@ -30,17 +30,21 @@ internal fun TopBarBackdrop(
     fallbackBrush: Brush,
     modifier: Modifier = Modifier,
     captureModifier: Modifier = Modifier,
+    scrimAlphaScale: Float = 1f,
     content: @Composable () -> Unit,
 ) {
     val background = if (progressiveBackdrop != null) {
-        val tint = remember(backgroundColor) { listOf(BlendColorEntry(backgroundColor.copy(alpha = 0.2f))) }
-        val scrimBrush = remember(backgroundColor) {
+        val scale = scrimAlphaScale.coerceIn(0f, 1f)
+        val tint = remember(backgroundColor, scale) {
+            listOf(BlendColorEntry(backgroundColor.copy(alpha = 0.2f * scale)))
+        }
+        val scrimBrush = remember(backgroundColor, scale) {
             Brush.verticalGradient(
-                0f to backgroundColor.copy(alpha = 0.50f),
-                0.25f to backgroundColor.copy(alpha = 0.44f),
-                0.5f to backgroundColor.copy(alpha = 0.32f),
-                0.75f to backgroundColor.copy(alpha = 0.16f),
-                0.9f to backgroundColor.copy(alpha = 0.05f),
+                0f to backgroundColor.copy(alpha = 0.50f * scale),
+                0.25f to backgroundColor.copy(alpha = 0.44f * scale),
+                0.5f to backgroundColor.copy(alpha = 0.32f * scale),
+                0.75f to backgroundColor.copy(alpha = 0.16f * scale),
+                0.9f to backgroundColor.copy(alpha = 0.05f * scale),
                 1f to Color.Transparent,
             )
         }

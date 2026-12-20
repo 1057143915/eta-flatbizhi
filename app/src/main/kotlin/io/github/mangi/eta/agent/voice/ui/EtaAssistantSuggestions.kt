@@ -117,6 +117,7 @@ internal fun EtaAssistantSuggestions(
                             surfaceColor = colors.chipBackground,
                             strokeColor = colors.chipStroke,
                             dark = colors.dark,
+                            liquidGlass = colors.liquidGlass,
                             elevation = AssistantCapsuleElevation.Chip,
                             interactive = visible,
                             interactionSource = interactionSource,

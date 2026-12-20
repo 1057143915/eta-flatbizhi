@@ -31,10 +31,10 @@ internal val EditorialLineHeightStyle = LineHeightStyle(
  * 不会干扰正常阅读。统一放在样式层，消息正文、富文本、代码块都自动继承。
  */
 internal val ChatTextShadow = Shadow(
-    color = Color.Black,
+    // 上游 4.6.0 用的 Compose 版本里 Shadow.blurRadius 是 Float，且没有 alpha 参数
+    color = Color.Black.copy(alpha = 0.32f),
     offset = Offset(0f, 1f),
-    blurRadius = 3.dp,
-    alpha = 0.32f,
+    blurRadius = 3f,
 )
 
 /**
@@ -275,6 +275,7 @@ internal fun MarkdownBlock.isStructuredContainer(): Boolean = when (this) {
     is MarkdownRichPlaceholder,
     is MarkdownInteractiveUi,
     is MarkdownDocumentCard,
+    is MarkdownVideoCard,
     -> true
     else -> false
 }
