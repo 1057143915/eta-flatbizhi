@@ -6,7 +6,11 @@ import io.github.mangi.eta.agent.accessibility.AgentAccessibilityKeeper
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.agent.device.AgentDeviceProfile
 import io.github.mangi.eta.agent.model.AgentConversationCodec
+import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog
+import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
+import io.github.mangi.eta.agent.orchestrator.OrchestratorExecutorRunner
+import io.github.mangi.eta.agent.orchestrator.OrchestratorPlannerPolicy
 import io.github.mangi.eta.agent.tool.chat.ConversationHistoryTool
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
@@ -27,6 +31,7 @@ import io.github.mangi.eta.agent.scheduler.ScheduledTaskToolCatalog
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskToolExecutor
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentExecutor
+import io.github.mangi.eta.agent.subagent.SubagentSessionStore
 import io.github.mangi.eta.agent.mcp.McpRunSnapshot
 import io.github.mangi.eta.agent.mcp.McpToolExecutor
 import io.github.mangi.eta.agent.mcp.RoutingToolExecutor
@@ -379,11 +384,22 @@ internal class AgentRuntimeRunExecutor(
                 },
                 runController = runController,
             )
+            val activeProfile = AgentToolProfile.fromWireValue(request.config.toolProfile)
+            val orchestratorActive = request.config.orchestratorEnabled &&
+                request.operation == AgentRuntimeWire.OP_CHAT &&
+                roleplayContext == null &&
+                scheduledRunContext == null &&
+                activeProfile != AgentToolProfile.PURE_CHAT
+            val baseExtraSystemContext = listOfNotNull(
+                projectContext?.buildSystemGuidance()?.takeIf { it.isNotBlank() },
+                scheduledRunContext?.buildSystemGuidance()?.takeIf { it.isNotBlank() },
+            ).joinToString("\n\n")
+            val combinedMcpAndPluginTools = JSONArray().apply {
+                for (i in 0 until mcpTools.length()) put(mcpTools.get(i))
+                for (i in 0 until pluginTools.length()) put(pluginTools.get(i))
+            }
             val runTools = buildRunTools(
-                mcpTools = JSONArray().apply {
-                    for (i in 0 until mcpTools.length()) put(mcpTools.get(i))
-                    for (i in 0 until pluginTools.length()) put(pluginTools.get(i))
-                },
+                mcpTools = combinedMcpAndPluginTools,
                 subagentAllowed = subagentAllowed(),
                 includeHistoryTool = historyTool != null,
                 includeCharacterMemoryTools = characterMemoryTools != null && memoryEnabled,
@@ -391,7 +407,26 @@ internal class AgentRuntimeRunExecutor(
                     supportsHistoryTool(request.operation),
                 includeScheduledSelfRunTools = scheduledRunContext != null,
                 includeImageGenTool = imageGenEnabled,
-            )
+            ).also { tools ->
+                if (orchestratorActive) {
+                    tools.put(AgentOrchestratorToolCatalog.handoffSchema())
+                }
+            }
+            val executorRunTools = if (orchestratorActive) {
+                buildRunTools(
+                    mcpTools = combinedMcpAndPluginTools,
+                    subagentAllowed = false,
+                    includeHistoryTool = historyTool != null,
+                    includeCharacterMemoryTools = false,
+                    includeScheduledManageTool = supportsHistoryTool(request.operation),
+                    includeScheduledSelfRunTools = false,
+                    includeImageGenTool = imageGenEnabled,
+                ).also { tools ->
+                    tools.put(AgentOrchestratorToolCatalog.reportSchema())
+                }
+            } else {
+                null
+            }
             val scheduledToolFilter: ((JSONArray) -> JSONArray)? =
                 if (scheduledRunContext != null && !scheduledRunContext.capabilities.guiTools) {
                     { sourceTools ->
@@ -408,6 +443,13 @@ internal class AgentRuntimeRunExecutor(
                 } else {
                     null
                 }
+            val effectiveToolFilter: ((JSONArray) -> JSONArray)? = when {
+                orchestratorActive && scheduledToolFilter != null -> { source ->
+                    OrchestratorPlannerPolicy.filterPlannerTools(scheduledToolFilter(source))
+                }
+                orchestratorActive -> OrchestratorPlannerPolicy::filterPlannerTools
+                else -> scheduledToolFilter
+            }
             val runToolExecutor = AgentModelClient.ToolExecutor { call ->
                 if (call.name in ImageGenToolCatalog.names) {
                     if (!Prefs.isToolEnabled(call.name)) {
@@ -474,6 +516,68 @@ internal class AgentRuntimeRunExecutor(
                     }
                 }
             }
+            val orchestratorRunner = if (orchestratorActive) {
+                OrchestratorExecutorRunner(
+                    conversationKey = browserKey,
+                    parentController = runController,
+                    executorConfigProvider = {
+                        val rawExecutorConfig = runBlocking {
+                            RuntimeConfigRepository.executorRuntimeConfig(request.config)
+                        }
+                        AgentRuntimePolicy.constrain(rawExecutorConfig, currentPermissions())
+                    },
+                    capabilitiesProvider = { AgentToolCapabilities.capture(appContext) },
+                    baseToolExecutor = runToolExecutor,
+                    skillContext = skillContext,
+                    memoryContext = memoryContext,
+                    executorAdditionalTools = executorRunTools ?: JSONArray(),
+                    executionContext = executor.terminalExecutionContext,
+                    baseExtraSystemContext = baseExtraSystemContext,
+                    deviceProfile = AgentDeviceProfile.current(),
+                    onParentEvent = { orchestratorEvent ->
+                        timing.accept(orchestratorEvent)
+                        acceptEvent(
+                            session,
+                            orchestratorEvent,
+                            archivedEvents,
+                            entrySurfaceGuard,
+                            checkpointRecorder,
+                        )
+                    },
+                )
+            } else {
+                null
+            }
+            val effectiveToolExecutor = if (orchestratorRunner != null) {
+                AgentModelClient.ToolExecutor { call ->
+                    if (call.name == AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME) {
+                        orchestratorRunner.execute(call.round, call)
+                    } else {
+                        when (
+                            val decision = OrchestratorPlannerPolicy.validatePlannerToolCall(call) { resumeId ->
+                                SubagentSessionStore.get(browserKey, resumeId)?.profile?.name == "explore"
+                            }
+                        ) {
+                            is OrchestratorPlannerPolicy.PlannerToolDecision.Allow ->
+                                runToolExecutor.execute(decision.effectiveCall)
+                            is OrchestratorPlannerPolicy.PlannerToolDecision.Reject ->
+                                AgentModelClient.ToolResult(
+                                    JSONObject()
+                                        .put("ok", false)
+                                        .put("code", decision.code)
+                                        .put("message", decision.message)
+                                        .toString(),
+                                )
+                        }
+                    }
+                }
+            } else {
+                runToolExecutor
+            }
+            val effectiveExtraSystemContext = listOfNotNull(
+                baseExtraSystemContext.takeIf { it.isNotBlank() },
+                if (orchestratorActive) OrchestratorPlannerPolicy.buildPlannerSystemGuidance() else null,
+            ).joinToString("\n\n")
             val completedResponse = AgentModelClient.complete(
                 config = request.config,
                 sessionId = request.effectiveModelSessionId,
@@ -497,13 +601,10 @@ internal class AgentRuntimeRunExecutor(
                 capabilitiesProvider = { AgentToolCapabilities.capture(appContext) },
                 prompt = request.prompt,
                 assistantScreenContext = request.assistantScreenContext,
-                extraSystemContext = listOfNotNull(
-                    projectContext?.buildSystemGuidance()?.takeIf { it.isNotBlank() },
-                    scheduledRunContext?.buildSystemGuidance()?.takeIf { it.isNotBlank() },
-                ).joinToString("\n\n"),
+                extraSystemContext = effectiveExtraSystemContext,
                 deviceProfile = AgentDeviceProfile.current(),
-                toolFilter = scheduledToolFilter,
-                toolExecutor = runToolExecutor,
+                toolFilter = effectiveToolFilter,
+                toolExecutor = effectiveToolExecutor,
                 images = request.images,
                 history = request.history,
                 runController = runController,

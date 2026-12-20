@@ -6,10 +6,16 @@ private const val MIMO_SPEECH_BASE_URL = "https://api.xiaomimimo.com/v1"
 private const val DEEPSEEK_SPEECH_BASE_URL = "https://api.deepseek.com"
 
 @Serializable
-enum class AsrProvider { QWEN_REALTIME, QWEN_FLASH, QWEN_FILE, DOUBAO, MIMO, DEEPSEEK }
+enum class AsrProvider { SYSTEM, QWEN_REALTIME, QWEN_FLASH, QWEN_FILE, DOUBAO, MIMO, DEEPSEEK }
 
 @Serializable
-enum class TtsProvider { NONE, QWEN, DOUBAO, GEMINI, MINIMAX, MIMO, DEEPSEEK }
+enum class TtsProvider { NONE, SYSTEM, QWEN, DOUBAO, GEMINI, MINIMAX, MIMO, DEEPSEEK }
+
+@Serializable
+data class SystemTtsConfig(
+    val speechRate: Float = 1.0f,
+    val pitch: Float = 1.0f,
+)
 
 @Serializable
 enum class SpeechRegion { BEIJING, SINGAPORE }
@@ -128,6 +134,7 @@ data class SpeechSettings(
     val mimoTts: MimoTtsConfig = MimoTtsConfig(),
     val deepseekAsr: DeepSeekAsrConfig = DeepSeekAsrConfig(),
     val deepseekTts: DeepSeekTtsConfig = DeepSeekTtsConfig(),
+    val systemTts: SystemTtsConfig = SystemTtsConfig(),
 ) {
     companion object {
         const val DEFAULT_AUTO_SEND_SILENCE_MS = 2_000

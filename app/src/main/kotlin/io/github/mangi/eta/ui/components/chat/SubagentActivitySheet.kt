@@ -205,10 +205,15 @@ private fun SubagentTypeBadge(
             .padding(horizontal = 6.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
+        val displayLabel = if (type == "executor") {
+            stringResource(R.string.orchestrator_executor_badge)
+        } else {
+            type
+        }
         Text(
-            text = type,
+            text = displayLabel,
             style = MiuixTheme.textStyles.footnote2.copy(
-                fontFamily = FontFamily.Monospace,
+                fontFamily = if (type == "executor") FontFamily.Default else FontFamily.Monospace,
                 fontWeight = FontWeight.Medium,
             ),
             color = contentColor,

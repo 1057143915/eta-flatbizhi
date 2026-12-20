@@ -103,6 +103,8 @@ internal fun toolDisplayNameResource(name: String): Int? = when (name) {
     "list_directory" -> R.string.tool_list_directory
     "memory_get" -> R.string.tool_memory_get
     "memory_write" -> R.string.tool_memory_write
+    "handoff_to_executor" -> R.string.tool_handoff_to_executor
+    "report_to_planner" -> R.string.tool_report_to_planner
     "subagent" -> R.string.tool_subagent
     "subagent_profile" -> R.string.tool_subagent_profile
     "set_alarm" -> R.string.tool_set_alarm

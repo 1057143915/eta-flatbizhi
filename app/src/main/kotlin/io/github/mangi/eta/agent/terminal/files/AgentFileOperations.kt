@@ -25,6 +25,36 @@ internal class AgentFileOperations(
     ): String = fileToolOperation("read_file") {
         require(offsetBytes >= 0 && maxBytes > 0 && maxLines > 0)
         require(startLine == null || (startLine > 0 && offsetBytes == 0L))
+        val clampedMaxBytes = maxBytes.coerceIn(1, 16_000)
+        if (startLine == null || startLine == 1) {
+            val snapshot = backend.readWindowSnapshot(path, offsetBytes, clampedMaxBytes, expectedRevision)
+            if (snapshot != null) {
+                val stat = snapshot.stat
+                val chunk = textReader.decodeBytes(stat, offsetBytes, snapshot.bytes)
+                var end = chunk.text.length
+                var newlineCount = 0
+                for (index in chunk.text.indices) {
+                    if (chunk.text[index] == '\n') {
+                        newlineCount++
+                        if (newlineCount == maxLines.coerceAtMost(2_000)) { end = index + 1; break }
+                    }
+                }
+                val content = chunk.text.substring(0, end)
+                val consumed = content.toByteArray(Charsets.UTF_8).size
+                val nextOffset = offsetBytes + consumed
+                val truncated = nextOffset < stat.sizeBytes
+                val newlines = content.count { it == '\n' }
+                val line: Int? = if (offsetBytes == 0L) 1 else null
+                return@fileToolOperation base("read_file").put("path", stat.path).put("revision", stat.revision)
+                    .put("size_bytes", stat.sizeBytes).put("offset_bytes", offsetBytes).put("bytes_read", consumed)
+                    .put("next_offset_bytes", nextOffset).put("content", content)
+                    .put("start_line", line ?: JSONObject.NULL).put("next_line", line?.plus(newlines) ?: JSONObject.NULL)
+                    .put("line_count", newlines + if (content.isNotEmpty() && !content.endsWith('\n')) 1 else 0)
+                    .put("line_truncated", truncated && content.isNotEmpty() && !content.endsWith('\n'))
+                    .put("start_line_reached", true)
+                    .put("truncated", truncated).put("stop_reason", if (!truncated) "eof" else if (end < chunk.text.length) "line_limit" else "byte_limit")
+            }
+        }
         val stat = regularFile(path, expectedRevision)
         var offset = offsetBytes
         var line: Int? = if (offset == 0L) 1 else null

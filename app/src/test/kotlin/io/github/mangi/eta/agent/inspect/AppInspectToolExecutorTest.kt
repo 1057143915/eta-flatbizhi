@@ -252,4 +252,48 @@ class AppInspectToolExecutorTest {
         assertEquals("com.coolapk.market", resultJson.getString("package_name"))
         assertEquals(2, JSONObject(capturedStdin).getInt("display_id"))
     }
+
+    @Test
+    fun android13FallsBackForViewTreeAndRejectsOtherActionsCleanly() {
+        val context = RuntimeEnvironment.getApplication()
+        val executor = AppInspectToolExecutor(
+            context = context,
+            runRootCommand = { cmd, _, _, _ ->
+                if (cmd == "dumpsys activity top") {
+                    BoundedRootCommandExecutor.Result(
+                        0,
+                        "TASK com.coolapk.market id=1\n  ACTIVITY com.coolapk.market/.MainActivity\n    View Hierarchy:\n      android.widget.TextView{1234 V.ED..... ... 0,0-100,50 #7f010001 app:id/title}\n",
+                        "",
+                        false,
+                        false,
+                    )
+                } else {
+                    BoundedRootCommandExecutor.Result(1, "", "should not run native", false, false)
+                }
+            },
+            configProvider = { AppInspectConfig(enabled = true, tier = AppInspectTier.ADVANCED) },
+            rootAvailable = { true },
+            sdkIntProvider = { 33 },
+        )
+
+        val viewTree = JSONObject(
+            executor.execute(
+                JSONObject()
+                    .put("action", "view_tree")
+                    .put("package_name", "com.coolapk.market"),
+            ),
+        )
+        assertTrue(viewTree.getBoolean("ok"))
+        assertTrue(viewTree.optString("fallback_reason").contains("Android 13"))
+
+        val other = JSONObject(
+            executor.execute(
+                JSONObject()
+                    .put("action", "extract_list")
+                    .put("package_name", "com.coolapk.market"),
+            ),
+        )
+        assertFalse(other.getBoolean("ok"))
+        assertEquals("UNSUPPORTED_ANDROID_VERSION", other.getString("code"))
+    }
 }

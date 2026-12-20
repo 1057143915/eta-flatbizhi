@@ -282,6 +282,37 @@ class ShellFileToolBackendTest {
         }
     }
 
+    @Test
+    fun readWindowSnapshotMergesResolveStatAndReadInSingleCallAndHandlesEmbeddedNul() {
+        var calls = 0
+        val payload = byteArrayOf('a'.code.toByte(), 0, 'b'.code.toByte(), 'c'.code.toByte(), 'd'.code.toByte())
+        val resolved = "/workspace/demo.bin".toByteArray(Charsets.UTF_8)
+        val beforeStat = metadata("file", size = payload.size.toLong(), version = "1").toByteArray(Charsets.UTF_8)
+        val afterStat = metadata("file", size = payload.size.toLong(), version = "1").toByteArray(Charsets.UTF_8)
+        val frame = resolved + byteArrayOf(0) + beforeStat + byteArrayOf(0) + payload + byteArrayOf(0) + afterStat
+
+        val backend = newBackend { _, _, _ ->
+            calls++
+            OneShotShellResult(0, frame, byteArrayOf())
+        }
+        val snapshot = backend.readWindowSnapshot("demo.bin", offset = 0, limit = 16)
+        assertEquals(1, calls)
+        assertEquals("/workspace/demo.bin", snapshot.stat.path)
+        assertArrayEquals(payload, snapshot.bytes)
+
+        // 中途文件版本变动时抛 FILE_CHANGED
+        val changedAfter = metadata("file", size = payload.size.toLong(), version = "2").toByteArray(Charsets.UTF_8)
+        val changedFrame = resolved + byteArrayOf(0) + beforeStat + byteArrayOf(0) + payload + byteArrayOf(0) + changedAfter
+        val changedBackend = newBackend { _, _, _ -> OneShotShellResult(0, changedFrame, byteArrayOf()) }
+        assertFailure("FILE_CHANGED") { changedBackend.readWindowSnapshot("demo.bin", 0, 16) }
+
+        // 非普通文件抛 NOT_REGULAR_FILE
+        val dirStat = metadata("directory", size = 0, version = "1").toByteArray(Charsets.UTF_8)
+        val dirFrame = resolved + byteArrayOf(0) + dirStat + byteArrayOf(0) + byteArrayOf(0) + dirStat
+        val dirBackend = newBackend { _, _, _ -> OneShotShellResult(0, dirFrame, byteArrayOf()) }
+        assertFailure("NOT_REGULAR_FILE") { dirBackend.readWindowSnapshot("demo.bin", 0, 16) }
+    }
+
     private fun newBackend(execute: (String, ByteArray?, Int) -> OneShotShellResult) =
         ShellFileToolBackend("linux", "user", "/workspace", "/guest-home", execute = execute)
 

@@ -13,7 +13,7 @@ class SpeechSettingsTest {
         coerceInputValues = true
     }
 
-    @Test fun legacySystemRecognitionMigratesToDefaultOnlineProviderAndPreservesOtherSettings() {
+    @Test fun legacyUnknownRecognitionMigratesToDefaultOnlineProviderAndPreservesOtherSettings() {
         val config = json.decodeFromString<SpeechSettings>("{}")
         assertEquals(AsrProvider.QWEN_REALTIME, config.asr)
         assertEquals(TtsProvider.NONE, config.tts)
@@ -23,12 +23,39 @@ class SpeechSettingsTest {
             validateSpeechSettings(config, SpeechCredentials(), synthesis = false)
         }
         val legacy = json.decodeFromString<SpeechSettings>(
-            """{"asr":"SYSTEM","tts":"DOUBAO","autoSpeak":true,"refineTranscript":true}""",
+            """{"asr":"LEGACY_UNKNOWN","tts":"DOUBAO","autoSpeak":true,"refineTranscript":true}""",
         )
         assertEquals(AsrProvider.QWEN_REALTIME, legacy.asr)
         assertEquals(TtsProvider.DOUBAO, legacy.tts)
         assertTrue(legacy.autoSpeak)
         assertTrue(legacy.refineTranscript)
+    }
+
+    @Test fun systemSpeechProvidersRequireNoCredentialsAndValidateBounds() {
+        val settings = SpeechSettings(
+            asr = AsrProvider.SYSTEM,
+            tts = TtsProvider.SYSTEM,
+            systemTts = SystemTtsConfig(speechRate = 1.25f, pitch = 1.0f),
+        )
+        assertEquals(settings, json.decodeFromString<SpeechSettings>(json.encodeToString(settings)))
+        validateSpeechSettings(settings, SpeechCredentials(), synthesis = false)
+        validateSpeechSettings(settings, SpeechCredentials(), synthesis = true)
+        for (bad in listOf(0.2f, 2.5f, Float.NaN)) {
+            assertThrows(SpeechFailure::class.java) {
+                validateSpeechSettings(
+                    settings.copy(systemTts = SystemTtsConfig(speechRate = bad)),
+                    SpeechCredentials(),
+                    synthesis = true,
+                )
+            }
+            assertThrows(SpeechFailure::class.java) {
+                validateSpeechSettings(
+                    settings.copy(systemTts = SystemTtsConfig(pitch = bad)),
+                    SpeechCredentials(),
+                    synthesis = true,
+                )
+            }
+        }
     }
 
     @Test fun switchingServicesPreservesIndependentConfigurations() {

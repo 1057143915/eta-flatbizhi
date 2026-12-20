@@ -1,6 +1,8 @@
 package io.github.mangi.eta.ui.model
 
 import androidx.compose.runtime.Immutable
+import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
+import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
 
 /**
@@ -241,7 +243,11 @@ internal class SessionStatsFold(
                     }
                 }
                 is ToolActivityMessageUi -> {
-                    if (message.toolName == "subagent" && !message.command.isNullOrBlank()) {
+                    if (
+                        (message.toolName == AgentSubagentToolCatalog.TOOL_NAME ||
+                            message.toolName == AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME) &&
+                        !message.command.isNullOrBlank()
+                    ) {
                         SubagentActivitySnapshot.decode(message.command)?.usage?.let { subUsage ->
                             acceptSubagent(
                                 inputTokens = subUsage.inputTokens,

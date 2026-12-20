@@ -22,6 +22,10 @@ internal class FileToolTextReader(
 ) {
     fun read(stat: FileToolStat, offset: Long, maxBytes: Int, maxChars: Int = 16_000): FileToolTextChunk {
         val bytes = backend.readBytes(stat.path, offset, maxBytes.coerceIn(1, 16_000))
+        return decodeBytes(stat, offset, bytes, maxChars)
+    }
+
+    fun decodeBytes(stat: FileToolStat, offset: Long, bytes: ByteArray, maxChars: Int = 16_000): FileToolTextChunk {
         if (bytes.any { it == 0.toByte() }) throw FileToolException("BINARY_FILE", "文件包含二进制内容，请使用文件导出或终端工具处理")
         if (bytes.isEmpty() && offset < stat.sizeBytes) throw FileToolException("FILE_CHANGED", "文件在读取期间已变化")
         val eof = offset + bytes.size >= stat.sizeBytes

@@ -6,6 +6,8 @@ import io.github.mangi.eta.agent.imagegen.GeneratedImageActivityPayload
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.agent.inspect.AppInspectToolCatalog
 import io.github.mangi.eta.agent.mcp.McpCatalogTools
+import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
+import io.github.mangi.eta.agent.orchestrator.OrchestratorPlanSpec
 import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
 import io.github.mangi.eta.agent.question.UserQuestionPromptSpec
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
@@ -123,6 +125,8 @@ internal class AgentTraceFormatter {
             ImageGenToolCatalog.TOOL_NAME -> summarizeImageGenArguments(toolCall.argumentsJson)
             AgentTaskListToolCatalog.TOOL_NAME -> summarizeTaskListArguments(toolCall.argumentsJson)
             AgentUserQuestionToolCatalog.TOOL_NAME -> summarizeUserQuestionArguments(toolCall.argumentsJson)
+            AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME -> summarizeOrchestratorHandoffArguments(toolCall.argumentsJson)
+            AgentOrchestratorToolCatalog.REPORT_TOOL_NAME -> AppStrings.get(R.string.tool_report_to_planner, "交回规划层")
             AgentSubagentToolCatalog.TOOL_NAME -> summarizeSubagentArguments(toolCall.argumentsJson)
             AgentSubagentToolCatalog.PROFILE_TOOL_NAME -> summarizeSubagentProfileArguments(toolCall.argumentsJson)
             AgentConversationToolCatalog.READ_HISTORY ->
@@ -184,6 +188,15 @@ internal class AgentTraceFormatter {
     fun displayCommand(toolCall: AgentModelClient.ToolCall): String? =
         if (toolCall.name == AgentSubagentToolCatalog.TOOL_NAME) {
             SubagentActivitySnapshot.initialFromArguments(toolCall.argumentsJson)?.encodeForWire()
+        } else if (toolCall.name == AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME) {
+            val spec = OrchestratorPlanSpec.fromArgumentsJson(toolCall.argumentsJson)
+            SubagentActivitySnapshot(
+                subagentType = "executor",
+                description = spec?.goal ?: AppStrings.get(R.string.tool_handoff_to_executor, "编排执行"),
+                prompt = spec?.toInspectorPromptSummary().orEmpty(),
+                status = SubagentActivitySnapshot.STATUS_RUNNING,
+                currentAction = "正在交接执行…",
+            ).encodeForWire()
         } else if (toolCall.name == ImageGenToolCatalog.TOOL_NAME) {
             GeneratedImageActivityPayload.initialFromArguments(toolCall.argumentsJson)?.encode()
         } else if (toolCall.name == AgentTaskListToolCatalog.TOOL_NAME) {
@@ -271,6 +284,16 @@ internal class AgentTraceFormatter {
                 toolName == "terminal" && arguments.optString("action", "exec") in setOf("open", "exec", "open_and_exec") ||
                     arguments.optString("action") in setOf("start", "daemon_start"))
             val environment = if (hasEnvironment) arguments.optString("environment", "android").terminalEnvironmentLabel() else null
+            val customDescription = arguments.optString("description")
+                .let { sanitizeSummaryValue(it, MAX_TERMINAL_DESC_CHARS) }
+                .takeIf { it.isNotBlank() }
+            if (customDescription != null) {
+                return@runCatching buildList {
+                    add(terminalLabel(toolName))
+                    add(customDescription)
+                    environment?.takeIf { it != "Android" }?.let(::add)
+                }.joinToString(" · ")
+            }
             val identity = arguments.optString("identity")
                 .takeIf { it == "root" || it == "user" }
             buildList {
@@ -464,6 +487,8 @@ internal class AgentTraceFormatter {
                     AppStrings.get(R.string.trace_res_image_gen_done, "图片生成完成")
                 }
             }
+            AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME -> json?.let(::summarizeOrchestratorHandoffResult) ?: done
+            AgentOrchestratorToolCatalog.REPORT_TOOL_NAME -> AppStrings.get(R.string.trace_res_report_sent, "已交回规划层")
             AgentSubagentToolCatalog.TOOL_NAME -> json?.let(::summarizeSubagentResult) ?: done
             AgentTaskListToolCatalog.TOOL_NAME -> json?.let(::summarizeTaskListResult) ?: done
             AgentUserQuestionToolCatalog.TOOL_NAME -> json?.let(::summarizeUserQuestionResult) ?: done
@@ -632,6 +657,39 @@ internal class AgentTraceFormatter {
             AppStrings.get(R.string.trace_res_awaiting_choice, "等待用户选择（%1\$d 题）", count)
         } else {
             AppStrings.get(R.string.trace_res_done, "完成")
+        }
+    }
+
+    private fun summarizeOrchestratorHandoffArguments(argumentsJson: String): String {
+        val base = AppStrings.get(R.string.tool_handoff_to_executor, "编排执行")
+        val spec = OrchestratorPlanSpec.fromArgumentsJson(argumentsJson) ?: return base
+        return "$base · ${sanitizeSummaryValue(spec.goal, MAX_QUERY_SUMMARY_CHARS)}"
+    }
+
+    private fun summarizeOrchestratorHandoffResult(json: JSONObject): String {
+        val status = json.optString("status").trim().lowercase()
+        val toolCalls = json.optInt("tool_calls", 0)
+        return when (status) {
+            "completed" -> if (toolCalls > 0) {
+                AppStrings.quantity(
+                    R.plurals.trace_res_subagent_tool_calls,
+                    toolCalls,
+                    "完成 · %1\$d 次工具调用",
+                    "完成 · %1\$d 次工具调用",
+                    toolCalls,
+                )
+            } else {
+                AppStrings.get(R.string.trace_res_done, "完成")
+            }
+            "steering_interrupted" -> AppStrings.get(R.string.trace_res_orch_steering, "用户插话 · 已交回复审")
+            "cancelled" -> AppStrings.get(R.string.subagent_status_stopped, "已停止")
+            else -> {
+                val reason = json.optString("blocker")
+                    .ifBlank { json.optString("guard_reason_code") }
+                    .ifBlank { json.optString("message") }
+                    .let { sanitizeSummaryValue(it, 48) }
+                if (reason.isNotBlank()) "需复审 · $reason" else "需复审"
+            }
         }
     }
 
@@ -1191,6 +1249,7 @@ internal class AgentTraceFormatter {
         const val BROWSER_TOOL_NAME = "browser_use"
         const val MAX_DISPLAY_COMMAND_CHARS = 4_000
         const val MAX_QUERY_SUMMARY_CHARS = 30
+        const val MAX_TERMINAL_DESC_CHARS = 36
         const val MAX_LISTED_APP_NAMES = 3
         const val MAX_TERMINAL_PREVIEW_LINES = 10
         const val MAX_TERMINAL_PREVIEW_CHARS = 800

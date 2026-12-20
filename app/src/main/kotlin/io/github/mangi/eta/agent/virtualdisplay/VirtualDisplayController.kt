@@ -12,11 +12,13 @@ import android.hardware.display.VirtualDisplay
 import android.hardware.display.VirtualDisplayConfig
 import android.media.Image
 import android.media.ImageReader
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 import android.view.Display
 import android.view.WindowManager
+import androidx.annotation.RequiresApi
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.scale
 import io.github.mangi.eta.EtaApp
@@ -692,6 +694,29 @@ internal object VirtualDisplayController {
     ): VirtualDisplay? = runCatching {
         runCatching { HiddenApiBypass.addHiddenApiExemptions("Landroid/hardware/display/") }
         val dm = appContext.getSystemService(DisplayManager::class.java) ?: return@runCatching null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            createVirtualDisplayApi34(dm, surface, width, height, densityDpi)
+        } else {
+            dm.createVirtualDisplay(
+                CanvasRoutingPolicy.VIRTUAL_DISPLAY_NAME,
+                width,
+                height,
+                densityDpi,
+                surface,
+                CanvasRoutingPolicy.TRUSTED_INTERACTIVE_FLAGS,
+            )
+        }
+    }.getOrNull()
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    @android.annotation.SuppressLint("WrongConstant")
+    private fun createVirtualDisplayApi34(
+        dm: DisplayManager,
+        surface: android.view.Surface,
+        width: Int,
+        height: Int,
+        densityDpi: Int,
+    ): VirtualDisplay? {
         val config = VirtualDisplayConfig.Builder(
             CanvasRoutingPolicy.VIRTUAL_DISPLAY_NAME,
             width,
@@ -701,8 +726,8 @@ internal object VirtualDisplayController {
             .setSurface(surface)
             .setFlags(CanvasRoutingPolicy.TRUSTED_INTERACTIVE_FLAGS)
             .build()
-        dm.createVirtualDisplay(config)
-    }.getOrNull()
+        return dm.createVirtualDisplay(config)
+    }
 
     private data class HandoffMoveOutcome(
         val moved: Boolean,

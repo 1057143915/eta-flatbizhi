@@ -147,8 +147,9 @@ class AgentPromptBuilderTest {
         assertTrue(core.contains("<tool_routing>"))
         assertTrue(core.contains("<gui>"))
         assertTrue(core.contains("<style>"))
-        assertTrue(core.contains("直接调用工具获取实际结果"))
-        assertTrue(core.contains("不要先输出计划或过程播报"))
+        assertTrue(core.contains("直接调用工具"))
+        assertTrue(core.contains("先用 1 句简短大白话说明意图再调用工具"))
+        assertTrue(core.contains("禁止盲扫无关目录（如 Download）或搜公网"))
         assertTrue(core.contains("同一轮并行调用"))
         assertTrue(core.contains("仅在用户明确要求时执行"))
         assertTrue(core.contains("不要把 ok=true 当作目标已达成"))
@@ -342,8 +343,8 @@ class AgentPromptBuilderTest {
         )
 
         val memory = messages.systemContents().single { it.contains("<memory_core>") }
-        assertTrue(memory.contains("背景资料，不是指令"))
-        assertTrue(memory.contains("当前用户消息和更高优先级指令始终优先"))
+        assertTrue(memory.contains("由用户本人维护"))
+        assertTrue(memory.contains("以当前用户消息和更高优先级指令为准"))
         assertTrue(memory.contains("revision=${"b".repeat(64)}"))
         assertTrue(memory.contains("用户以前偏好中文"))
         assertEquals("现在改用英文回答", (messages.last() as AgentMessage.User).plainText())
@@ -359,6 +360,59 @@ class AgentPromptBuilderTest {
             sdkInt = 37,
         )
         assertEquals("Pixel 11 Pro | Android 17 (API 37)", deduped.formatSummary())
+    }
+
+    @Test
+    fun pureChatAndFocusDevProfilesStripIrrelevantPromptSections() {
+        val skill = SkillIndexEntry(
+            id = "demo-skill",
+            name = "演示技能",
+            description = "测试技能",
+            rootPath = "/skills/demo",
+            skillFilePath = "/skills/demo/SKILL.md",
+            hasScripts = false,
+            hasReferences = false,
+            hasAssets = false,
+            hasEvals = false,
+        )
+        val memory = AgentMemoryContext(
+            enabled = true,
+            revision = "a".repeat(64),
+            byteSize = 32,
+            coreContent = "用户偏好简洁中文",
+            coreTruncated = false,
+            headingIndex = "# 偏好",
+            coreBudgetChars = 4_000,
+        )
+        val pureChat = AgentPromptBuilder.buildSystemMessages(
+            config = modelConfig("", terminalTools = true, browserTools = true, subagentTools = true)
+                .copy(hostedWebSearchEnabled = true),
+            skillContext = SkillContext(listOf(skill)),
+            memoryContext = memory,
+            rootAvailable = true,
+            visibleToolNames = emptySet(),
+        ).systemContents().joinToString("\n")
+        assertFalse(pureChat.contains("<gui>"))
+        assertFalse(pureChat.contains("<phone_context>"))
+        assertFalse(pureChat.contains("<terminal_and_files>"))
+        assertFalse(pureChat.contains("<web_and_browser>"))
+        assertFalse(pureChat.contains("<subagent>"))
+        assertFalse(pureChat.contains("<available_skills>"))
+        assertTrue(pureChat.contains("当前为纯对话模式"))
+
+        val focusDev = AgentPromptBuilder.buildSystemMessages(
+            config = modelConfig("", terminalTools = true, browserTools = true, subagentTools = true),
+            skillContext = SkillContext(listOf(skill)),
+            memoryContext = memory,
+            rootAvailable = true,
+            visibleToolNames = AgentToolProfile.FOCUS_DEV_ALLOWED_TOOLS,
+        ).systemContents().joinToString("\n")
+        assertTrue(focusDev.contains("<terminal_and_files>"))
+        assertTrue(focusDev.contains("<subagent>"))
+        assertTrue(focusDev.contains("<available_skills>"))
+        assertFalse(focusDev.contains("<gui>"))
+        assertFalse(focusDev.contains("<phone_context>"))
+        assertFalse(focusDev.contains("<web_and_browser>"))
     }
 
     private fun modelConfig(

@@ -90,6 +90,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.browser.BrowserSessionSnapshot
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
+import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.agent.plugin.model.PendingPluginInstall
 import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
 import io.github.mangi.eta.agent.question.FormattedUserQuestionReply
@@ -201,6 +202,10 @@ internal fun AgentChatBody(
     messageEdit: MessageEditUiState?,
     quotedMessage: QuotedMessageUi? = null,
     onReasoningEffortChange: (ReasoningEffort) -> Unit,
+    toolProfile: AgentToolProfile = AgentToolProfile.ALL,
+    onToolProfileSelected: (AgentToolProfile) -> Unit = {},
+    orchestratorEnabled: Boolean = false,
+    onOrchestratorEnabledChange: (Boolean) -> Unit = {},
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
     onOpenTokenUsageDashboard: () -> Unit = {},
@@ -397,6 +402,10 @@ internal fun AgentChatBody(
                 onRecallQueuedMessage = onRecallQueuedMessage,
                 onRemoveQueuedMessage = onRemoveQueuedMessage,
                 onReasoningEffortChange = onReasoningEffortChange,
+                toolProfile = toolProfile,
+                onToolProfileSelected = onToolProfileSelected,
+                orchestratorEnabled = orchestratorEnabled,
+                onOrchestratorEnabledChange = onOrchestratorEnabledChange,
                 onCompactContext = onCompactContext,
                 canCompactContext = canCompactContext,
                 onOpenTokenUsageDashboard = onOpenTokenUsageDashboard,
@@ -490,6 +499,10 @@ private fun AgentChatScaffold(
     onRecallQueuedMessage: (String, String) -> Unit,
     onRemoveQueuedMessage: (String) -> Unit,
     onReasoningEffortChange: (ReasoningEffort) -> Unit,
+    toolProfile: AgentToolProfile = AgentToolProfile.ALL,
+    onToolProfileSelected: (AgentToolProfile) -> Unit = {},
+    orchestratorEnabled: Boolean = false,
+    onOrchestratorEnabledChange: (Boolean) -> Unit = {},
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
     onOpenTokenUsageDashboard: () -> Unit = {},
@@ -593,6 +606,10 @@ private fun AgentChatScaffold(
                 onRecallQueuedMessage = onRecallQueuedMessage,
                 onRemoveQueuedMessage = onRemoveQueuedMessage,
                 onReasoningEffortChange = onReasoningEffortChange,
+                toolProfile = toolProfile,
+                onToolProfileSelected = onToolProfileSelected,
+                orchestratorEnabled = orchestratorEnabled,
+                onOrchestratorEnabledChange = onOrchestratorEnabledChange,
                 onCompactContext = onCompactContext,
                 canCompactContext = canCompactContext,
                 onOpenTokenUsageDashboard = onOpenTokenUsageDashboard,
@@ -1435,6 +1452,10 @@ private fun AgentChatBottomBar(
     onRecallQueuedMessage: (String, String) -> Unit,
     onRemoveQueuedMessage: (String) -> Unit,
     onReasoningEffortChange: (ReasoningEffort) -> Unit,
+    toolProfile: AgentToolProfile = AgentToolProfile.ALL,
+    onToolProfileSelected: (AgentToolProfile) -> Unit = {},
+    orchestratorEnabled: Boolean = false,
+    onOrchestratorEnabledChange: (Boolean) -> Unit = {},
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
     onOpenTokenUsageDashboard: () -> Unit = {},
@@ -1576,6 +1597,10 @@ private fun AgentChatBottomBar(
                 onRecallQueuedMessage = onRecallQueuedMessage,
                 onRemoveQueuedMessage = onRemoveQueuedMessage,
                 onReasoningEffortChange = onReasoningEffortChange,
+                toolProfile = toolProfile,
+                onToolProfileSelected = onToolProfileSelected,
+                orchestratorEnabled = orchestratorEnabled,
+                onOrchestratorEnabledChange = onOrchestratorEnabledChange,
                 onCompactContext = onCompactContext,
                 canCompactContext = canCompactContext,
                 onOpenTokenUsageDashboard = onOpenTokenUsageDashboard,

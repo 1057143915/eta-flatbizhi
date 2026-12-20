@@ -354,4 +354,54 @@ class SpeechPlaybackTest {
         override fun drained(): Boolean { check(finished); return true }
         override fun close() { closed = true }
     }
+
+    @Test fun systemTtsPlaysWithoutCredentialsClearsLoadingAndStopsCleanly() {
+        var canceledSystem = false
+        var seenChunks: List<String> = emptyList()
+        var triggerFirstAudio: (() -> Unit)? = null
+        val finishSignal = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val controller = SpeechPlaybackController(
+            context = context,
+            scope = scope,
+            createOutput = { error("system TTS must not create PCM output") },
+            playSystem = { _, settings, chunks, onFirstAudio ->
+                assertEquals(TtsProvider.SYSTEM, settings.tts)
+                seenChunks = chunks
+                triggerFirstAudio = onFirstAudio
+                try {
+                    finishSignal.await()
+                } finally {
+                    canceledSystem = true
+                }
+            },
+        )
+        try {
+            controller.speak(
+                messageId = "sys-msg",
+                text = "原生播报测试内容。",
+                settings = SpeechSettings(tts = TtsProvider.SYSTEM),
+                credentials = SpeechCredentials(),
+            )
+            val readyDeadline = System.nanoTime() + 3_000_000_000
+            while (triggerFirstAudio == null && controller.state.value.error == null && System.nanoTime() < readyDeadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(1)
+            }
+            assertNull(controller.state.value.error)
+            assertTrue(controller.state.value.loading)
+            assertTrue(seenChunks.isNotEmpty())
+
+            triggerFirstAudio?.invoke()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(controller.state.value.loading)
+            assertEquals("sys-msg", controller.state.value.messageId)
+
+            controller.stop()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(canceledSystem)
+            assertNull(controller.state.value.messageId)
+        } finally {
+            controller.stop()
+        }
+    }
 }

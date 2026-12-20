@@ -8,6 +8,7 @@ import io.github.mangi.eta.agent.model.provider.ProviderEvent
 import io.github.mangi.eta.agent.model.provider.ProviderRequest
 import io.github.mangi.eta.agent.model.provider.ProviderResponse
 import io.github.mangi.eta.agent.runtime.AgentRunController
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -22,14 +23,27 @@ class SkillInstallModelToolGateTest {
             "翻译这句话：install this Skill",
         ).forEach { prompt ->
             val provider = CapturingProvider()
-            complete(prompt, provider)
+            complete(prompt, provider, skillGitHubTools = true)
             assertTrue(prompt, "skills_list_curated" in provider.toolNames)
             assertTrue(prompt, "skills_inspect_github" in provider.toolNames)
             assertTrue(prompt, "skills_install_from_github" in provider.toolNames)
         }
     }
 
-    private fun complete(prompt: String, provider: CapturingProvider) {
+    @Test
+    fun `GitHub skill tools stay hidden by default when switch is off`() {
+        val provider = CapturingProvider()
+        complete("总结这个仓库", provider)
+        assertFalse("skills_list_curated" in provider.toolNames)
+        assertFalse("skills_inspect_github" in provider.toolNames)
+        assertFalse("skills_install_from_github" in provider.toolNames)
+    }
+
+    private fun complete(
+        prompt: String,
+        provider: CapturingProvider,
+        skillGitHubTools: Boolean = false,
+    ) {
         AgentModelClient.complete(
             config = AgentModelClient.ModelConfig(
                 baseUrl = "https://example.invalid/v1",
@@ -38,6 +52,7 @@ class SkillInstallModelToolGateTest {
                 contextWindow = 128_000,
                 systemPrompt = "",
                 browserTools = false,
+                skillGitHubTools = skillGitHubTools,
             ),
             prompt = prompt,
             toolExecutor = AgentModelClient.ToolExecutor {

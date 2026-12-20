@@ -25,19 +25,19 @@ internal object AgentSubagentToolCatalog {
         profiles: List<SubagentProfile> = SubagentProfileCatalog.listAll(),
     ): JSONObject {
         val profileLines = profiles.joinToString("\n") { profile ->
-            val tag = if (profile.builtin) "" else " [custom]"
-            "- ${profile.name}$tag: ${profile.whenToUse} (Tools: ${profile.toolHighlights.joinToString(", ")})"
+            val tag = if (profile.builtin) "" else " [自定义]"
+            "- ${profile.name}$tag：${profile.whenToUse}（工具：${profile.toolHighlights.joinToString(", ")}）"
         }
         val description = buildString {
-            append("Launch a subagent in an isolated context to handle an autonomous subtask and return a concise summary. ")
-            append("You can freely spawn as many specialized ephemeral subagents as needed for the conversation without saving them to disk, ")
-            append("or use one of the preset types below. When multiple independent subtasks can run in parallel, issue multiple `subagent` tool calls in the same turn — the runtime executes them concurrently.\n\n")
-            append("Writing the prompt:\n")
-            append("- A fresh subagent starts with zero conversation history. State the goal clearly and include any known file paths, time ranges, package names, or constraints.\n")
-            append("- Prefer resuming an existing subagent (pass its `resume` id) when continuing earlier work so it retains its prior context.\n")
-            append("- For ad-hoc specialized roles (e.g. `bill-analyzer`, `log-auditor`, `schedule-checker`), pass the role name in `subagent_type` and optionally specify `role` or `tools` — it runs immediately as an ephemeral subagent.\n")
-            append("- The subagent's output is only returned to you; summarize relevant findings for the user in your own reply.\n\n")
-            append("Preset agent types (or pass any custom kebab-case `subagent_type` for an ephemeral subagent):\n")
+            append("在隔离上下文中启动 Subagent（子智能体）完成独立子任务，仅将精炼结论返回主会话。")
+            append("多目录代码检索、大段日志分析或多源并行取证请优先委派 `explore`，以隔离主上下文噪声；")
+            append("多个独立子任务可在同一轮并行调用多个 `subagent`，Runtime 会并发执行。\n\n")
+            append("编写 prompt 要点：\n")
+            append("- 新启动的 Subagent 没有主会话历史，请写清目标、已知路径、包名、时间范围和约束。\n")
+            append("- 继续同一子任务时优先传 `resume`（上次返回的 subagent_id）沿用上下文。\n")
+            append("- 临时专职角色可直接传自定义 kebab-case 的 `subagent_type`（可选传 `role` 或 `tools`），无需先落盘保存。\n")
+            append("- 子智能体输出仅返回给你，请汇总后统一回复用户。\n\n")
+            append("内置/已保存预设（或任意自定义 kebab-case `subagent_type`）：\n")
             append(profileLines)
         }
         val properties = JSONObject()
@@ -47,7 +47,7 @@ internal object AgentSubagentToolCatalog {
                     .put("type", "string")
                     .put("minLength", 1)
                     .put("maxLength", 16_000)
-                    .put("description", "Complete task instructions and necessary context for the subagent."),
+                    .put("description", "交给子智能体的完整任务说明与必要上下文。"),
             )
             .put(
                 "description",
@@ -55,7 +55,7 @@ internal object AgentSubagentToolCatalog {
                     .put("type", "string")
                     .put("minLength", 1)
                     .put("maxLength", 120)
-                    .put("description", "Short task label (3-5 words) displayed in the timeline UI."),
+                    .put("description", "简短任务标题（3–10 字），用于工作过程时间线展示。"),
             )
             .put(
                 "subagent_type",
@@ -64,7 +64,7 @@ internal object AgentSubagentToolCatalog {
                     .put("maxLength", 48)
                     .put(
                         "description",
-                        "Preset type (\"explore\", \"coder\", \"plan\", or a saved custom profile) OR any ad-hoc kebab-case role name (e.g. \"bill-analyzer\", \"apk-inspector\") to spawn an ephemeral specialized subagent on the fly. Defaults to \"explore\" when omitted. Do not set when `resume` is provided.",
+                        "预设类型（\"explore\"、\"coder\"、\"plan\" 或已保存自定义模板），或任意临时 kebab-case 角色名；省略默认 \"explore\"。传 `resume` 时不要设置。",
                     ),
             )
             .put(
@@ -74,7 +74,7 @@ internal object AgentSubagentToolCatalog {
                     .put("maxLength", 2_000)
                     .put(
                         "description",
-                        "Optional system role or persona instructions for an ad-hoc ephemeral subagent (only used for this subagent instance, not saved to disk).",
+                        "可选：临时子智能体的角色设定或系统要求（仅本次生效，不落盘）。",
                     ),
             )
             .put(
@@ -85,7 +85,7 @@ internal object AgentSubagentToolCatalog {
                     .put("maxItems", 48)
                     .put(
                         "description",
-                        "Optional tool allowlist for an ad-hoc subagent (e.g. [\"summarize_bills\", \"search_bills\"]). For built-in presets, this only narrows allowed tools. Omit to use the preset's tools or all non-GUI read/file/terminal/MCP tools (device-state write tools require explicit naming).",
+                        "可选：临时子智能体的工具白名单；用于内置预设时仅可收窄权限。省略则继承预设或全部非 GUI 读取/文件/终端/MCP 工具。",
                     ),
             )
             .put(
@@ -95,7 +95,7 @@ internal object AgentSubagentToolCatalog {
                     .put("maxLength", 64)
                     .put(
                         "description",
-                        "Optional subagent_id from a previous `subagent` result in this conversation to continue its existing context.",
+                        "可选：此前 `subagent` 返回的 subagent_id，用于续接已有上下文。",
                     ),
             )
         val parameters = JSONObject()

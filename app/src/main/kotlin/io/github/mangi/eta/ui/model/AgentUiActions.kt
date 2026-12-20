@@ -8,6 +8,8 @@ sealed interface AgentHomeAction {
     data object RetryConversationLoad : AgentHomeAction
     data object CompactContext : AgentHomeAction
     data class ReasoningEffortChanged(val effort: ReasoningEffort) : AgentHomeAction
+    data class ToolProfileSelected(val profileWireValue: String) : AgentHomeAction
+    data class OrchestratorModeChanged(val enabled: Boolean) : AgentHomeAction
     data class ModelSelected(val modelId: String) : AgentHomeAction
     data class SubmitMessage(val text: String) : AgentHomeAction
     data class InterruptAndSubmitMessage(val text: String) : AgentHomeAction

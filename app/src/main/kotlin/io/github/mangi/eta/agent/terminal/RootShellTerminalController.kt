@@ -66,7 +66,7 @@ internal class RootShellTerminalController(
             ).toString()
         }
 
-        private fun looksLikeLinuxGuestPath(path: String): Boolean =
+        internal fun looksLikeLinuxGuestPath(path: String): Boolean =
             path == "/workspace" ||
                 path.startsWith("/workspace/") ||
                 path == "/root" ||
@@ -74,6 +74,16 @@ internal class RootShellTerminalController(
                 path.startsWith("/home/") ||
                 path.startsWith("/usr/") ||
                 path.startsWith("/opt/")
+
+        private val ANDROID_HOST_ONLY_PREFIXES = listOf(
+            "/data/data/",
+            "/data/user/",
+            "/system/",
+            "/vendor/",
+            "/apex/",
+            "/proc/",
+            "/sys/",
+        )
     }
 
     private val sessions = linkedMapOf<String, TerminalSession>()
@@ -98,20 +108,26 @@ internal class RootShellTerminalController(
     }
 
     private fun terminal(args: JSONObject): String = when (args.optString("action", "exec").lowercase()) {
-        "open" -> openSession(
-            identity = args.optString("identity"),
-            cwd = args.optString("cwd").ifBlank { null },
-            environment = args.optString("environment", "android"),
-        )
-        "exec" -> execInTerminal(
-            command = args.requiredText("command"),
-            cwd = args.optString("cwd").ifBlank { null },
-            timeoutMs = args.optInt("timeout_ms", 30_000),
-            identity = args.optString("identity"),
-            environment = args.optString("environment", "android"),
-            mergeStderr = args.optBoolean("merge_stderr", false),
-            sessionId = args.optString("session_id").ifBlank { null },
-        )
+        "open" -> {
+            val cwd = args.optString("cwd").ifBlank { null }
+            openSession(
+                identity = args.optString("identity"),
+                cwd = cwd,
+                environment = resolveDefaultEnvironment(args.optString("environment").ifBlank { null }, cwd),
+            )
+        }
+        "exec" -> {
+            val cwd = args.optString("cwd").ifBlank { null }
+            execInTerminal(
+                command = args.requiredText("command"),
+                cwd = cwd,
+                timeoutMs = args.optInt("timeout_ms", 30_000),
+                identity = args.optString("identity"),
+                environment = resolveDefaultEnvironment(args.optString("environment").ifBlank { null }, cwd),
+                mergeStderr = args.optBoolean("merge_stderr", false),
+                sessionId = args.optString("session_id").ifBlank { null },
+            )
+        }
         "close" -> closeTerminal(args.optString("session_id"))
         else -> errorJson("UNSUPPORTED_TERMINAL_ACTION", "terminal action 仅支持 exec/open/close")
     }
@@ -122,10 +138,11 @@ internal class RootShellTerminalController(
             "start" -> {
                 if (processSupervisor.isClosing) return errorJson("TERMINAL_CLOSED", "当前运行已结束，不能再启动任务")
                 val launcher = detachedSupervisor ?: return errorJson("BACKGROUND_UNAVAILABLE", "后台进程宿主不可用")
-                val environment = normalizeEnvironment(args.optString("environment", "android"))
+                val rawCwd = args.optString("cwd").ifBlank { null }
+                val environment = resolveDefaultEnvironment(args.optString("environment").ifBlank { null }, rawCwd)
                 val identity = normalizeIdentity(args.optString("identity").ifBlank { defaultIdentity(environment) })
                 environmentPreflight(identity, environment)?.let { return it }
-                val cwd = normalizeCwd(args.optString("cwd").ifBlank { null }, environment, identity)
+                val cwd = normalizeCwd(rawCwd, environment, identity)
                 val command = args.requiredText("command")
                 if (command.isBlank()) return errorJson("INVALID_ARGUMENT", "command 不能为空")
                 jobs.start(launcher, command, cwd, identity, environment,
@@ -140,20 +157,23 @@ internal class RootShellTerminalController(
     }
 
     private fun terminalDaemon(args: JSONObject): String = when (args.optString("action").lowercase()) {
-        "start" -> daemonStart(
-            command = args.requiredText("command"),
-            cwd = args.optString("cwd").ifBlank { null },
-            identity = args.optString("identity"),
-            environment = args.optString("environment", "android"),
-        )
+        "start" -> {
+            val cwd = args.optString("cwd").ifBlank { null }
+            daemonStart(
+                command = args.requiredText("command"),
+                cwd = cwd,
+                identity = args.optString("identity"),
+                environment = resolveDefaultEnvironment(args.optString("environment").ifBlank { null }, cwd),
+            )
+        }
         "list" -> daemonList()
         "logs" -> daemonLogs(args.optString("task_id"))
         "stop" -> daemonStop(args.optString("task_id"))
         else -> errorJson("UNSUPPORTED_TERMINAL_ACTION", "terminal_daemon action 仅支持 start/list/logs/stop")
     }
 
-    private fun openSession(identity: String, cwd: String?, environment: String): String {
-        val normalizedEnvironment = normalizeEnvironment(environment)
+    private fun openSession(identity: String, cwd: String?, environment: TerminalEnvironment): String {
+        val normalizedEnvironment = environment
         val normalizedIdentity = normalizeIdentity(identity.ifBlank { defaultIdentity(normalizedEnvironment) })
         val sessionRootfs = rootfsPathFor(normalizedEnvironment)
         environmentPreflight(normalizedIdentity, normalizedEnvironment, sessionRootfs)?.let { return it }
@@ -225,7 +245,7 @@ internal class RootShellTerminalController(
         cwd: String?,
         timeoutMs: Int,
         identity: String,
-        environment: String,
+        environment: TerminalEnvironment,
         mergeStderr: Boolean,
         sessionId: String?,
     ): String {
@@ -233,7 +253,7 @@ internal class RootShellTerminalController(
             synchronized(sessions) { sessions[id] }
                 ?: return errorJson("SESSION_NOT_FOUND", "未找到 terminal session：$id")
         }
-        val effectiveEnvironment = session?.environment ?: normalizeEnvironment(environment)
+        val effectiveEnvironment = session?.environment ?: environment
         val effectiveIdentity = session?.identity ?: normalizeIdentity(identity.ifBlank { defaultIdentity(effectiveEnvironment) })
         environmentPreflight(effectiveIdentity, effectiveEnvironment, session?.rootfsPath ?: rootfsPathFor(effectiveEnvironment))?.let { return it }
         if (session != null) {
@@ -259,13 +279,13 @@ internal class RootShellTerminalController(
         command: String,
         cwd: String?,
         identity: String,
-        environment: String,
+        environment: TerminalEnvironment,
     ): String {
         val supervisor = detachedSupervisor
             ?: return errorJson("DAEMON_UNAVAILABLE", "守护任务宿主不可用")
         val trimmed = command.trim()
         if (trimmed.isBlank()) return errorJson("INVALID_ARGUMENT", "command 不能为空")
-        val normalizedEnvironment = normalizeEnvironment(environment)
+        val normalizedEnvironment = environment
         val normalizedIdentity = normalizeIdentity(identity.ifBlank { defaultIdentity(normalizedEnvironment) })
         environmentPreflight(normalizedIdentity, normalizedEnvironment)?.let { return it }
         val safeCwd = normalizeCwd(cwd, normalizedEnvironment, normalizedIdentity)
@@ -630,7 +650,8 @@ internal class RootShellTerminalController(
 
     fun fileToolResult(name: String, args: JSONObject): AgentModelClient.ToolResult {
         return try {
-            val environment = normalizeEnvironment(args.optString("environment", "android"))
+            val candidatePath = args.optString("path").ifBlank { args.optString("cwd") }.trim().ifBlank { null }
+            val environment = resolveDefaultEnvironment(args.optString("environment").ifBlank { null }, candidatePath)
             val rootfsPath = rootfsPathFor(environment)
             val identity = args.optString("identity").ifBlank {
                 defaultIdentity(environment)
@@ -704,6 +725,22 @@ internal class RootShellTerminalController(
             "identity 仅支持 root/user"
         }
         return normalized
+    }
+
+    internal fun resolveDefaultEnvironment(
+        rawEnvironment: String?,
+        candidatePath: String?,
+    ): TerminalEnvironment {
+        val explicit = rawEnvironment?.trim()?.takeIf { it.isNotEmpty() }
+        if (explicit != null) return normalizeEnvironment(explicit)
+        if (!executionContext.linuxReady) return TerminalEnvironment.ANDROID
+        val normalizedPath = candidatePath?.trim().orEmpty()
+        if (looksLikeLinuxGuestPath(normalizedPath)) return executionContext.linuxEnvironment
+        val isAndroidSystemPath = ANDROID_HOST_ONLY_PREFIXES.any { normalizedPath.startsWith(it) }
+        if (!executionContext.projectLinuxCwd.isNullOrBlank() && !isAndroidSystemPath) {
+            return executionContext.linuxEnvironment
+        }
+        return TerminalEnvironment.ANDROID
     }
 
     private fun normalizeEnvironment(environment: String): TerminalEnvironment =

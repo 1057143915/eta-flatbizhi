@@ -2,6 +2,7 @@ package io.github.mangi.eta.ui.components.chat
 
 import androidx.compose.runtime.Immutable
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
 import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
@@ -68,6 +69,7 @@ internal fun List<AgentChatMessageUi>.toWorkSteps(): List<AgentWorkStep> = build
 private val UNGROUPED_TOOLS = setOf(
     "browser_use",
     "subagent",
+    AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME,
     AgentTaskListToolCatalog.TOOL_NAME,
 )
 

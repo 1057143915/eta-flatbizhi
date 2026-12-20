@@ -1,6 +1,7 @@
 package io.github.mangi.eta.agent.inspect
 
 import android.content.Context
+import android.os.Build
 import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.config.Prefs
@@ -22,6 +23,7 @@ internal class AppInspectToolExecutor(
     private val profileEnsurer: (File) -> AppInspectCalibrationProbe.Companion.CalibrationOutcome = { binary ->
         AppInspectCalibrationProbe.ensureProfile(context, binary, runRootCommand)
     },
+    private val sdkIntProvider: () -> Int = { Build.VERSION.SDK_INT },
 ) {
     fun execute(args: JSONObject): String {
         val action = args.optString("action").trim()
@@ -53,6 +55,23 @@ internal class AppInspectToolExecutor(
         when (val pkgDecision = AppInspectPolicy.evaluateAction(config, rootAvailable(), action, targetPackage)) {
             is AppInspectPolicy.Decision.Reject -> return errorJson(pkgDecision.code, pkgDecision.message)
             AppInspectPolicy.Decision.Allow -> Unit
+        }
+
+        // 纯 JVM 单测中 Build.VERSION.SDK_INT 为 0，因此仅对真实 Android 13 及以下（1..33）触发降级。
+        val sdkInt = sdkIntProvider()
+        if (sdkInt in 1 until Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return if (action == "view_tree") {
+                runDumpsysViewTreeFallback(
+                    targetPackage,
+                    args,
+                    "当前系统为 Android 13（API $sdkInt），原生 ART 透视仅支持 Android 14+，已回落 dumpsys 视图树",
+                )
+            } else {
+                errorJson(
+                    "UNSUPPORTED_ANDROID_VERSION",
+                    "应用运行时原生透视引擎仅支持 Android 14 及以上系统（当前 API $sdkInt）",
+                )
+            }
         }
 
         val binary = binaryFileProvider()?.takeIf { it.isFile }

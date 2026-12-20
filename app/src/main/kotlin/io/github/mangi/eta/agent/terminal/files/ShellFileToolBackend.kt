@@ -84,6 +84,94 @@ internal class ShellFileToolBackend(
         return result.output.copyOfRange(from, (from + limit).coerceAtMost(result.output.size))
     }
 
+    /**
+     * 在单次 Shell / chroot 调用内完成 resolve + 前置 stat + 窗口 dd 读取 + 后置 stat，
+     * 帧格式：[resolved_utf8] 0x00 [before_stat_utf8] 0x00 [raw_dd_bytes] 0x00 [after_stat_utf8]。
+     * 因 stat 元数据不含 NUL，按前两个 NUL 与末尾最后一个 NUL 切分可 100% 保证二进制安全。
+     */
+    override fun readWindowSnapshot(
+        path: String,
+        offset: Long,
+        limit: Int,
+        expectedRevision: String?,
+    ): FileToolReadSnapshot {
+        checkActive()
+        if ('\u0000' in path || path.length > 4096) fail("INVALID_PATH", "文件路径无效或过长")
+        if (offset < 0 || limit !in 1..MAX_READ_BYTES) fail("INVALID_ARGUMENT", "读取范围超出限制")
+        val raw = path.ifEmpty { cwd }
+        val absolute = when {
+            raw == "~" -> home
+            raw.startsWith("~/") -> "$home/${raw.removePrefix("~/")}"
+            raw.startsWith('/') -> raw
+            else -> "$cwd/$raw"
+        }
+        val quotedAbs = shellQuote(absolute)
+        val blockOffset = offset / BLOCK_BYTES
+        val prefix = (offset % BLOCK_BYTES).toInt()
+        val blocks = (prefix + limit + BLOCK_BYTES - 1) / BLOCK_BYTES
+        val script = buildString {
+            append("eta_stat() {\n")
+            append(statScript("\"${'$'}1\""))
+            append("\n}\n")
+            append("eta_p=$(readlink -f -- ").append(quotedAbs).append(" 2>/dev/null)\n")
+            append("eta_rc=${'$'}?\n")
+            append("if [ \"${'$'}eta_rc\" -ne 0 ] && [ \"${'$'}eta_rc\" -ne 1 ]; then exit \"${'$'}eta_rc\"; fi\n")
+            append("if [ \"${'$'}eta_rc\" -ne 0 ] || [ -z \"${'$'}eta_p\" ]; then eta_p=").append(quotedAbs).append("; fi\n")
+            append("printf '%s\\000' \"${'$'}eta_p\"\n")
+            append("eta_stat \"${'$'}eta_p\" || exit ${'$'}?\n")
+            append("printf '\\000'\n")
+            append("[ -f \"${'$'}eta_p\" ] || exit 42\n")
+            append("[ -r \"${'$'}eta_p\" ] || exit 43\n")
+            append("dd if=\"${'$'}eta_p\" bs=$BLOCK_BYTES skip=$blockOffset count=$blocks 2>/dev/null || exit ${'$'}?\n")
+            append("printf '\\000'\n")
+            append("eta_stat \"${'$'}eta_p\" || exit ${'$'}?\n")
+        }
+        val result = run(
+            script,
+            maxOutputBytes = blocks * BLOCK_BYTES + MAX_STAT_BYTES * 2 + 8192,
+        )
+        val out = result.output
+        val nul1 = out.indexOfByte(0, 0)
+        val nul2 = if (nul1 >= 0) out.indexOfByte(0, nul1 + 1) else -1
+        val nulLast = out.lastIndexOfByte(0)
+        if (nul1 <= 0 || nul2 <= nul1 || nulLast <= nul2) {
+            fail("FILE_METADATA_INVALID", "文件合并读取返回帧格式无效")
+        }
+        val resolved = decode(out.copyOfRange(0, nul1))
+        if (!resolved.startsWith('/')) {
+            fail("FILE_METADATA_INVALID", "系统返回的规范路径无效")
+        }
+        val before = parseStat(resolved, decode(out.copyOfRange(nul1 + 1, nul2)))
+        if (before.kind != FileToolKind.FILE) {
+            fail("NOT_REGULAR_FILE", "目标不是普通文件")
+        }
+        if (expectedRevision != null && before.revision != expectedRevision) {
+            fail("FILE_CHANGED", "文件已变化，请重新读取")
+        }
+        val after = parseStat(resolved, decode(out.copyOfRange(nulLast + 1, out.size)))
+        if (after.revision != before.revision) {
+            fail("FILE_CHANGED", "文件在操作期间已变化，请重试")
+        }
+        val rawLength = nulLast - (nul2 + 1)
+        val sliceStart = (nul2 + 1) + prefix.coerceAtMost(rawLength)
+        val sliceEnd = (sliceStart + limit).coerceAtMost(nulLast)
+        return FileToolReadSnapshot(before, out.copyOfRange(sliceStart, sliceEnd))
+    }
+
+    private fun ByteArray.indexOfByte(target: Byte, fromIndex: Int): Int {
+        for (i in fromIndex until size) {
+            if (this[i] == target) return i
+        }
+        return -1
+    }
+
+    private fun ByteArray.lastIndexOfByte(target: Byte): Int {
+        for (i in size - 1 downTo 0) {
+            if (this[i] == target) return i
+        }
+        return -1
+    }
+
     override fun list(path: String, offset: Int, limit: Int, expectedRevision: String?): FileToolDirectoryPage {
         if (offset < 0 || limit !in 1..200) fail("INVALID_ARGUMENT", "目录分页范围无效")
         val before = stat(path)

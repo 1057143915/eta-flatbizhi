@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.Point
 import android.graphics.Rect
 import android.graphics.RectF
+import android.os.Build
 import android.os.Looper
 import android.os.SystemClock
 import android.view.WindowManager
@@ -190,43 +191,52 @@ internal class AccessibilityScreenshotCapturer(
         val acceptingResults = AtomicBoolean(true)
 
         for (window in captureWindows) {
-            runCatching {
-                service.takeScreenshotOfWindow(
-                    window.id,
-                    screenshotExecutor,
-                    object : AccessibilityService.TakeScreenshotCallback {
-                        override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
-                            try {
-                                val sw = convertToSoftwareBitmap(screenshot)
-                                    ?: throw IllegalStateException("screenshot bitmap unavailable")
-                                var retained = false
-                                synchronized(lock) {
-                                    if (acceptingResults.get()) {
-                                        screenshots[window.id] = sw to Rect(window.bounds)
-                                        retained = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                runCatching {
+                    service.takeScreenshotOfWindow(
+                        window.id,
+                        screenshotExecutor,
+                        object : AccessibilityService.TakeScreenshotCallback {
+                            override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
+                                try {
+                                    val sw = convertToSoftwareBitmap(screenshot)
+                                        ?: throw IllegalStateException("screenshot bitmap unavailable")
+                                    var retained = false
+                                    synchronized(lock) {
+                                        if (acceptingResults.get()) {
+                                            screenshots[window.id] = sw to Rect(window.bounds)
+                                            retained = true
+                                        }
                                     }
-                                }
-                                if (!retained && !sw.isRecycled) sw.recycle()
-                            } catch (_: Exception) {
-                                synchronized(lock) {
-                                    if (acceptingResults.get()) {
-                                        failures[window.id] = AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR
+                                    if (!retained && !sw.isRecycled) sw.recycle()
+                                } catch (_: Exception) {
+                                    synchronized(lock) {
+                                        if (acceptingResults.get()) {
+                                            failures[window.id] = AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR
+                                        }
                                     }
+                                } finally {
+                                    latch.countDown()
                                 }
-                            } finally {
+                            }
+
+                            override fun onFailure(errorCode: Int) {
+                                synchronized(lock) {
+                                    if (acceptingResults.get()) failures[window.id] = errorCode
+                                }
                                 latch.countDown()
                             }
+                        },
+                    )
+                }.onFailure {
+                    synchronized(lock) {
+                        if (acceptingResults.get()) {
+                            failures[window.id] = AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR
                         }
-
-                        override fun onFailure(errorCode: Int) {
-                            synchronized(lock) {
-                                if (acceptingResults.get()) failures[window.id] = errorCode
-                            }
-                            latch.countDown()
-                        }
-                    },
-                )
-            }.onFailure {
+                    }
+                    latch.countDown()
+                }
+            } else {
                 synchronized(lock) {
                     if (acceptingResults.get()) {
                         failures[window.id] = AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR

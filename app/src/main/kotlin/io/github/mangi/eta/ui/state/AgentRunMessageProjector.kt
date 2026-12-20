@@ -3,6 +3,7 @@ package io.github.mangi.eta.ui.state
 import android.os.SystemClock
 import io.github.mangi.eta.agent.model.format.CitationFormatter
 import io.github.mangi.eta.agent.model.format.CitationSource
+import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
@@ -650,7 +651,10 @@ internal class AgentRunMessageProjector(
 
         return messages.mapIndexed { index, message ->
             if (index == targetIndex && message is ToolActivityMessageUi) {
-                val nextCommand = if (message.toolName == AgentSubagentToolCatalog.TOOL_NAME) {
+                val nextCommand = if (
+                    message.toolName == AgentSubagentToolCatalog.TOOL_NAME ||
+                    message.toolName == AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME
+                ) {
                     val incoming = event.command
                     when {
                         incoming == null -> message.command

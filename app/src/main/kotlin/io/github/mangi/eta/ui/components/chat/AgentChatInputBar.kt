@@ -64,6 +64,7 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
@@ -106,12 +107,14 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.data.model.ChatBackgroundType
 import io.github.mangi.eta.data.model.ChatChromeStyle
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
+import io.github.mangi.eta.ui.components.chat.shell.FlatSelectionPopup
 import io.github.mangi.eta.ui.components.chat.shell.LocalChatShellMode
 import io.github.mangi.eta.ui.components.chat.shell.flatInputContainer
 import io.github.mangi.eta.ui.components.chat.shell.rememberFlatChatPalette
@@ -185,6 +188,10 @@ internal fun AgentChatInputBar(
     editHasLaterTurns: Boolean,
     preserveFollowingMessages: Boolean,
     onReasoningEffortChange: (ReasoningEffort) -> Unit,
+    toolProfile: AgentToolProfile = AgentToolProfile.ALL,
+    onToolProfileSelected: (AgentToolProfile) -> Unit = {},
+    orchestratorEnabled: Boolean = false,
+    onOrchestratorEnabledChange: (Boolean) -> Unit = {},
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
     onOpenTokenUsageDashboard: () -> Unit = {},
@@ -391,6 +398,7 @@ internal fun AgentChatInputBar(
         val focusManager = LocalFocusManager.current
         val density = LocalDensity.current
         var isInputFocused by remember { mutableStateOf(false) }
+        var isThinkingPopupOpen by remember { mutableStateOf(false) }
         val imeBottomPx = WindowInsets.ime.getBottom(density)
         val imeTailThresholdPx = remember(density) { with(density) { 48.dp.roundToPx() } }
         var peakImeBottomPx by remember { mutableIntStateOf(0) }
@@ -414,7 +422,8 @@ internal fun AgentChatInputBar(
                 pendingFileReferences.isEmpty() &&
                 quotedMessage == null &&
                 !isEditingMessage &&
-                !isHoldingSpeech
+                !isHoldingSpeech &&
+                !isThinkingPopupOpen
             if (shouldClearEmptyFocus) {
                 focusManager.clearFocus()
                 peakImeBottomPx = 0
@@ -430,7 +439,8 @@ internal fun AgentChatInputBar(
             pendingImages.isNotEmpty() ||
             pendingFileReferences.isNotEmpty() ||
             isEditingMessage ||
-            isHoldingSpeech
+            isHoldingSpeech ||
+            isThinkingPopupOpen
         val expandProgress by animateFloatAsState(
             targetValue = if (isFlatExpanded) 1f else 0f,
             animationSpec = spring(
@@ -728,6 +738,10 @@ internal fun AgentChatInputBar(
                                     AgentAttachmentPickerButton(
                                         glassBackdrop = glassBackdrop,
                                         inputContainerTopPx = inputContainerTopPx,
+                                        toolProfile = toolProfile,
+                                        onToolProfileSelected = onToolProfileSelected,
+                                        orchestratorEnabled = orchestratorEnabled,
+                                        onOrchestratorEnabledChange = onOrchestratorEnabledChange,
                                         onAttachImage = onAttachImage,
                                         onAttachFiles = onAttachFiles,
                                         onAttachFolder = onAttachFolder,
@@ -748,6 +762,7 @@ internal fun AgentChatInputBar(
                                             glassBackdrop = glassBackdrop,
                                             inputContainerTopPx = inputContainerTopPx,
                                             onEffortChange = onReasoningEffortChange,
+                                            onPopupVisibleChange = { isThinkingPopupOpen = it },
                                         )
                                     }
                                 }
@@ -1004,6 +1019,10 @@ internal fun AgentChatInputBar(
                             AgentAttachmentPickerButton(
                                 glassBackdrop = glassBackdrop,
                                 inputContainerTopPx = inputContainerTopPx,
+                                toolProfile = toolProfile,
+                                onToolProfileSelected = onToolProfileSelected,
+                                orchestratorEnabled = orchestratorEnabled,
+                                onOrchestratorEnabledChange = onOrchestratorEnabledChange,
                                 onAttachImage = onAttachImage,
                                 onAttachFiles = onAttachFiles,
                                 onAttachFolder = onAttachFolder,
@@ -1182,9 +1201,11 @@ private fun ThinkingEffortChip(
     glassBackdrop: Backdrop?,
     inputContainerTopPx: Float,
     onEffortChange: (ReasoningEffort) -> Unit,
+    onPopupVisibleChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showPopup by remember { mutableStateOf(false) }
+    var chipLeftPx by remember { mutableFloatStateOf(0f) }
     var chipTopPx by remember { mutableFloatStateOf(0f) }
     var chipBottomPx by remember { mutableFloatStateOf(0f) }
     var measuredPopupHeightPx by remember { mutableFloatStateOf(0f) }
@@ -1201,6 +1222,12 @@ private fun ThinkingEffortChip(
     val haptic = LocalHapticFeedback.current
     LaunchedEffect(interactive) {
         if (!interactive) showPopup = false
+    }
+    LaunchedEffect(showPopup, interactive) {
+        onPopupVisibleChange(showPopup && interactive)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onPopupVisibleChange(false) }
     }
 
     val flatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
@@ -1252,12 +1279,14 @@ private fun ThinkingEffortChip(
     }
     val accessibilityLabel = stringResource(R.string.chat_reasoning_effort, effort.displayName)
     val interactionSource = remember { MutableInteractionSource() }
-    val useTransformPopup = binaryToggleTarget == null
+    val useTransformPopup = binaryToggleTarget == null && !flatShell
+    val density = LocalDensity.current
+    val estimatedPopupHeightPx = with(density) { (48.dp * options.size + 16.dp).toPx() }
     val popupLayout = rememberInputBarPopupLayout(
         inputContainerTopPx = inputContainerTopPx,
         anchorTopPx = chipTopPx,
         anchorBottomPx = chipBottomPx,
-        measuredHeightPx = measuredPopupHeightPx,
+        measuredHeightPx = if (measuredPopupHeightPx > 0f) measuredPopupHeightPx else estimatedPopupHeightPx,
     )
     val chipContent: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1287,20 +1316,20 @@ private fun ThinkingEffortChip(
             modifier = Modifier
                 .then(
                     if (useTransformPopup) {
-                        Modifier
-                            .glassPopupAnchor(
-                                anchor = popupAnchor,
-                                cornerRadius = 15.dp,
-                            )
-                            .onGloballyPositioned {
-                                val bounds = it.boundsInWindow()
-                                chipTopPx = bounds.top
-                                chipBottomPx = bounds.bottom
-                            }
+                        Modifier.glassPopupAnchor(
+                            anchor = popupAnchor,
+                            cornerRadius = 15.dp,
+                        )
                     } else {
                         Modifier
                     },
                 )
+                .onGloballyPositioned {
+                    val bounds = it.boundsInWindow()
+                    chipLeftPx = bounds.left
+                    chipTopPx = bounds.top
+                    chipBottomPx = bounds.bottom
+                }
                 .heightIn(min = 30.dp)
                 .clip(CircleShape)
                 .background(bgColor, CircleShape)
@@ -1328,39 +1357,52 @@ private fun ThinkingEffortChip(
             chipContent()
         }
         if (binaryToggleTarget == null) {
-            val overlayBackdrop = currentGlassOverlayBackdrop() ?: glassBackdrop
-            TopLayer {
-                GlassTransformPopup(
-                    show = showPopup && interactive,
-                    onDismissRequest = { showPopup = false },
-                    anchor = popupAnchor,
-                    backdrop = overlayBackdrop,
-                    gap = popupLayout.gap,
-                    sizing = GlassPopupSizing(maxHeight = popupLayout.maxHeight),
-                    onMeasured = { measuredPopupHeightPx = it.height },
-                    anchorContent = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .heightIn(min = 30.dp)
-                                .clip(CircleShape)
-                                .background(bgColor, CircleShape)
-                                .border(0.5.dp, borderColor, CircleShape)
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                        ) {
-                            chipContent()
+            if (flatShell) {
+                FlatSelectionPopup(
+                    visible = showPopup && interactive,
+                    anchorLeftPx = chipLeftPx,
+                    inputContainerTopPx = inputContainerTopPx,
+                    options = options,
+                    selected = effort,
+                    labelOf = { it.displayName },
+                    onSelect = onEffortChange,
+                    onDismiss = { showPopup = false },
+                )
+            } else {
+                val overlayBackdrop = currentGlassOverlayBackdrop() ?: glassBackdrop
+                TopLayer {
+                    GlassTransformPopup(
+                        show = showPopup && interactive,
+                        onDismissRequest = { showPopup = false },
+                        anchor = popupAnchor,
+                        backdrop = overlayBackdrop,
+                        gap = popupLayout.gap,
+                        sizing = GlassPopupSizing(maxHeight = popupLayout.maxHeight),
+                        onMeasured = { measuredPopupHeightPx = it.height },
+                        anchorContent = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .heightIn(min = 30.dp)
+                                    .clip(CircleShape)
+                                    .background(bgColor, CircleShape)
+                                    .border(0.5.dp, borderColor, CircleShape)
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                            ) {
+                                chipContent()
+                            }
+                        },
+                    ) {
+                        options.forEach { option ->
+                            GlassPopupItem(
+                                text = option.displayName,
+                                selected = option == effort,
+                                onClick = {
+                                    showPopup = false
+                                    onEffortChange(option)
+                                },
+                            )
                         }
-                    },
-                ) {
-                    options.forEach { option ->
-                        GlassPopupItem(
-                            text = option.displayName,
-                            selected = option == effort,
-                            onClick = {
-                                showPopup = false
-                                onEffortChange(option)
-                            },
-                        )
                     }
                 }
             }

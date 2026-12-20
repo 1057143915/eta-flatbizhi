@@ -77,13 +77,13 @@ android {
 
     defaultConfig {
         applicationId = "io.github.mangi.eta"
-        minSdk = 34
+        minSdk = 33
         targetSdk = 37
         // versionCode 规则：yyyyMMdd + 两位当日序号（01 起），发版时随 versionName 一起手动递增。
         // versionCode 规则：yyyyMMdd + 两位当日序号（01 起），发版时随 versionName 一起手动递增。
-        // 同步上游 4.6.0 后，在本 fork 上加随机壁纸/字体阴影，版本继续递增
-        versionCode = 2026121805
-        versionName = "4.6.4"
+        // 同步上游 4.7.0 后，在本 fork 上加随机壁纸/字体阴影，版本继续递增
+        versionCode = 2026122002
+        versionName = "4.7.1"
 
         ndk {
             // 同时过滤本地与依赖 AAR 的原生库，确保 APK 仅包含 ARM64。

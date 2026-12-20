@@ -15,6 +15,7 @@ import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.model.AgentFileReference
 import io.github.mangi.eta.agent.model.AgentFileReferencePolicy
 import io.github.mangi.eta.agent.model.AgentFileReferencePromptCodec
+import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.ConversationTitleGenerator
 import io.github.mangi.eta.agent.roleplay.CharacterCardCodec
@@ -176,6 +177,15 @@ internal class AgentAppState(
     private var conversationUpdatedAt: Map<String, Long> = initialConversations.updatedAt
     private var conversationPinnedIds: Set<String> = initialConversations.pinnedIds
     private var conversationProjectIds: Map<String, String> = initialConversations.projectIds
+    private var conversationToolProfiles: LinkedHashMap<String, AgentToolProfile> = loadConversationToolProfiles()
+    private var draftToolProfile: AgentToolProfile? = null
+    private var conversationOrchestratorModes: LinkedHashMap<String, Boolean> = loadConversationOrchestratorModes()
+    private var draftOrchestratorEnabled: Boolean? = null
+
+    var currentToolProfile by mutableStateOf(AgentToolProfile.ALL)
+        private set
+    var currentOrchestratorEnabled by mutableStateOf(false)
+        private set
 
     var projects by mutableStateOf<List<Project>>(initialConversations.projects)
         private set
@@ -215,6 +225,7 @@ internal class AgentAppState(
         }
 
     init {
+        refreshCurrentToolProfile()
         refreshConversationSummaries()
         observeRuntimeSelection()
         observeDefaultReasoningPreferences()
@@ -550,6 +561,11 @@ internal class AgentAppState(
             conversationProjectIds = snapshot.projectIds
             projects = snapshot.projects
             draftProjectId = null
+            draftToolProfile = null
+            conversationToolProfiles = loadConversationToolProfiles()
+            draftOrchestratorEnabled = null
+            conversationOrchestratorModes = loadConversationOrchestratorModes()
+            refreshCurrentToolProfile()
             conversationPersistence = AgentConversationPersistence(snapshot)
             attachmentController.invalidatePendingOwner()
             currentDraftReasoningCustomized = false
@@ -1070,6 +1086,114 @@ internal class AgentAppState(
         updateReasoningEffort(ReasoningEffort.fromLegacy(enabled))
     }
 
+    fun updateToolProfile(profile: AgentToolProfile) {
+        val convId = selectedConversationId
+        if (convId == null) {
+            draftToolProfile = profile
+        } else {
+            conversationToolProfiles.remove(convId)
+            conversationToolProfiles[convId] = profile
+            persistConversationToolProfiles()
+        }
+        currentToolProfile = profile
+    }
+
+    fun updateOrchestratorEnabled(enabled: Boolean) {
+        val convId = selectedConversationId
+        if (convId == null) {
+            draftOrchestratorEnabled = enabled
+        } else {
+            conversationOrchestratorModes.remove(convId)
+            conversationOrchestratorModes[convId] = enabled
+            persistConversationOrchestratorModes()
+        }
+        currentOrchestratorEnabled = enabled
+    }
+
+    private fun effectiveOrchestratorEnabled(conversationId: String?): Boolean {
+        if (conversationId == null) {
+            return draftOrchestratorEnabled ?: false
+        }
+        return conversationOrchestratorModes[conversationId] ?: false
+    }
+
+    private fun effectiveToolProfile(conversationId: String?): AgentToolProfile {
+        if (conversationId == null) {
+            draftToolProfile?.let { return it }
+            val draftProj = draftProjectId?.let { id -> projects.firstOrNull { it.id == id } }
+            val hasDir = draftProj != null &&
+                draftProj.workingDirKind != ProjectWorkingDirKind.NONE &&
+                !draftProj.workingDirPath.isNullOrBlank()
+            return AgentToolProfile.defaultForProjectHasWorkingDir(hasDir)
+        }
+        conversationToolProfiles[conversationId]?.let { return it }
+        val proj = conversationProjectIds[conversationId]?.let { id -> projects.firstOrNull { it.id == id } }
+        val hasDir = proj != null &&
+            proj.workingDirKind != ProjectWorkingDirKind.NONE &&
+            !proj.workingDirPath.isNullOrBlank()
+        return AgentToolProfile.defaultForProjectHasWorkingDir(hasDir)
+    }
+
+    private fun refreshCurrentToolProfile() {
+        currentToolProfile = effectiveToolProfile(selectedConversationId)
+        currentOrchestratorEnabled = effectiveOrchestratorEnabled(selectedConversationId)
+    }
+
+    private fun loadConversationOrchestratorModes(): LinkedHashMap<String, Boolean> {
+        val raw = Prefs.getLocalString(Prefs.Keys.AGENT_CONVERSATION_ORCHESTRATOR_JSON)
+        val result = LinkedHashMap<String, Boolean>()
+        val obj = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return result
+        obj.keys().forEach { key ->
+            result[key] = obj.optBoolean(key, false)
+        }
+        return result
+    }
+
+    private fun persistConversationOrchestratorModes() {
+        val prefs = Prefs.localAgentPreferences() ?: return
+        while (conversationOrchestratorModes.size > MAX_SAVED_TOOL_PROFILES) {
+            val firstKey = conversationOrchestratorModes.entries.firstOrNull()?.key ?: break
+            conversationOrchestratorModes.remove(firstKey)
+        }
+        val obj = org.json.JSONObject()
+        conversationOrchestratorModes.forEach { (id, enabled) ->
+            obj.put(id, enabled)
+        }
+        runCatching {
+            prefs.edit()
+                .putString(Prefs.Keys.AGENT_CONVERSATION_ORCHESTRATOR_JSON, obj.toString())
+                .apply()
+        }
+    }
+
+    private fun loadConversationToolProfiles(): LinkedHashMap<String, AgentToolProfile> {
+        val raw = Prefs.getLocalString(Prefs.Keys.AGENT_CONVERSATION_TOOL_PROFILES_JSON)
+        val result = LinkedHashMap<String, AgentToolProfile>()
+        val obj = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return result
+        obj.keys().forEach { key ->
+            val profile = AgentToolProfile.fromWireValue(obj.optString(key))
+            result[key] = profile
+        }
+        return result
+    }
+
+    private fun persistConversationToolProfiles() {
+        val prefs = Prefs.localAgentPreferences() ?: return
+        while (conversationToolProfiles.size > MAX_SAVED_TOOL_PROFILES) {
+            val firstKey = conversationToolProfiles.entries.firstOrNull()?.key ?: break
+            conversationToolProfiles.remove(firstKey)
+        }
+        val obj = org.json.JSONObject()
+        conversationToolProfiles.forEach { (id, profile) ->
+            obj.put(id, profile.wireValue)
+        }
+        runCatching {
+            prefs.edit()
+                .putString(Prefs.Keys.AGENT_CONVERSATION_TOOL_PROFILES_JSON, obj.toString())
+                .apply()
+        }
+    }
+
     fun updateReasoningEffort(effort: ReasoningEffort) {
         if (!homeState.isConversationLoaded) return
         val normalized = currentReasoningCapabilities?.normalize(effort) ?: ReasoningEffort.OFF
@@ -1144,6 +1268,8 @@ internal class AgentAppState(
         if (homeState.messageEdit != null) cancelMessageEdit()
         val state = conversationsById[conversationId] ?: return
         draftProjectId = null
+        draftToolProfile = null
+        draftOrchestratorEnabled = null
         val selectionVersion = ++conversationSelectionVersion
         cancelHistoryPageLoad()
         conversationSelectionJob?.cancel()
@@ -1151,6 +1277,7 @@ internal class AgentAppState(
         currentDraftReasoningCustomized = false
         selectedConversationId = conversationId
         homeState = state
+        refreshCurrentToolProfile()
         conversationLoadFailed = false
         isLoadingConversation = !state.isConversationLoaded
         conversationPaneState = conversationPaneState.copy(
@@ -1437,7 +1564,10 @@ internal class AgentAppState(
         currentDraftReasoningCustomized = false
         selectedConversationId = null
         draftProjectId = validProjectId
+        draftToolProfile = null
+        draftOrchestratorEnabled = null
         homeState = emptyChatState(defaultReasoningEffort())
+        refreshCurrentToolProfile()
         refreshConversationModel()
         conversationPaneState = conversationPaneState.copy(
             selectedConversationId = null,
@@ -1506,6 +1636,7 @@ internal class AgentAppState(
                 withContext(Dispatchers.Main.immediate) {
                     projects = (listOf(updated) + projects.filterNot { it.id == updated.id })
                         .sortedByDescending { it.updatedAt }
+                    refreshCurrentToolProfile()
                     refreshConversationSummaries()
                 }
             } catch (cancelled: CancellationException) {
@@ -1528,6 +1659,7 @@ internal class AgentAppState(
                     if (draftProjectId == projectId) {
                         draftProjectId = null
                     }
+                    refreshCurrentToolProfile()
                     refreshConversationSummaries()
                     persistConversations()
                 }
@@ -1570,6 +1702,7 @@ internal class AgentAppState(
                 }
             }
         }
+        refreshCurrentToolProfile()
         refreshConversationSummaries()
         persistConversations()
     }
@@ -1724,6 +1857,12 @@ internal class AgentAppState(
         conversationUpdatedAt = conversationUpdatedAt - deleteSet
         conversationPinnedIds = conversationPinnedIds - deleteSet
         conversationProjectIds = conversationProjectIds - deleteSet
+        if (deleteSet.any { conversationToolProfiles.remove(it) != null }) {
+            persistConversationToolProfiles()
+        }
+        if (deleteSet.any { conversationOrchestratorModes.remove(it) != null }) {
+            persistConversationOrchestratorModes()
+        }
         if (wasSelectedDeleted) {
             conversationSelectionVersion += 1
             cancelHistoryPageLoad()
@@ -1746,7 +1885,10 @@ internal class AgentAppState(
                 selectedConversationId = null
                 homeState = emptyChatState(defaultReasoningEffort())
             }
-            if (nextId != null) selectConversation(nextId) else refreshConversationModel()
+            if (nextId != null) selectConversation(nextId) else {
+                refreshCurrentToolProfile()
+                refreshConversationModel()
+            }
         }
         conversationPaneState = conversationPaneState.copy(selectedConversationId = selectedConversationId)
         refreshConversationSummaries()
@@ -1769,6 +1911,12 @@ internal class AgentAppState(
         conversationUpdatedAt = conversationUpdatedAt - conversationId
         conversationPinnedIds = conversationPinnedIds - conversationId
         conversationProjectIds = conversationProjectIds - conversationId
+        if (conversationToolProfiles.remove(conversationId) != null) {
+            persistConversationToolProfiles()
+        }
+        if (conversationOrchestratorModes.remove(conversationId) != null) {
+            persistConversationOrchestratorModes()
+        }
         if (wasSelected) {
             conversationSelectionVersion += 1
             cancelHistoryPageLoad()
@@ -1785,7 +1933,10 @@ internal class AgentAppState(
                 selectedConversationId = null
                 homeState = emptyChatState(defaultReasoningEffort())
             }
-            if (nextId != null) selectConversation(nextId) else refreshConversationModel()
+            if (nextId != null) selectConversation(nextId) else {
+                refreshCurrentToolProfile()
+                refreshConversationModel()
+            }
         }
         conversationPaneState = conversationPaneState.copy(selectedConversationId = selectedConversationId)
         refreshConversationSummaries()
@@ -2075,6 +2226,17 @@ internal class AgentAppState(
                 }
             }
             draftProjectId = null
+            draftToolProfile?.let { chosen ->
+                conversationToolProfiles[newId] = chosen
+                persistConversationToolProfiles()
+            }
+            draftToolProfile = null
+            draftOrchestratorEnabled?.let { enabled ->
+                conversationOrchestratorModes[newId] = enabled
+                persistConversationOrchestratorModes()
+            }
+            draftOrchestratorEnabled = null
+            refreshCurrentToolProfile()
         }
         dispatchMessageToConversation(
             conversationId = conversationId,
@@ -2566,6 +2728,9 @@ internal class AgentAppState(
                 appInspectAdvanced = inspectCfg.enabled &&
                     inspectCfg.effectiveTier == io.github.mangi.eta.agent.inspect.AppInspectTier.ADVANCED,
                 subagentTools = agentBooleanForUi(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
+                toolProfile = effectiveToolProfile(conversationId).wireValue,
+                skillGitHubTools = agentBooleanForUi(Prefs.Keys.AGENT_SKILL_GITHUB_TOOLS),
+                orchestratorEnabled = effectiveOrchestratorEnabled(conversationId),
                 thinkingEnabled = runReasoningEffort.enablesReasoning,
                 reasoningEffort = runReasoningEffort,
             )
@@ -3303,6 +3468,7 @@ internal class AgentAppState(
         const val LEGACY_STOPPED_ERROR = "已停止"
         const val SYNTHETIC_STATUS_STOPPED = "eta_status:stopped"
 
+        private const val MAX_SAVED_TOOL_PROFILES = 200
         fun emptyChatState(thinkingEnabled: Boolean): AgentChatHomeUiState =
             emptyChatState(ReasoningEffort.fromLegacy(thinkingEnabled))
 

@@ -146,6 +146,35 @@ internal fun SpeechDeliveryFields(store: SpeechSettingsStore) {
                 onCheckedChange = onToggle,
             )
         }
+        TtsProvider.SYSTEM -> {
+            val config = store.settings.systemTts
+            val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+                .plus(config.speechRate).distinct().sorted()
+            val pitches = listOf(0.75f, 1.0f, 1.25f)
+                .plus(config.pitch).distinct().sorted()
+            GlassDropdownPreference(
+                title = stringResource(R.string.speech_speed),
+                items = speeds.map { "${it.toString().removeSuffix(".0")}×" },
+                selectedIndex = speeds.indexOf(config.speechRate),
+                backdrop = currentGlassOverlayBackdrop(),
+                onSelectedIndexChange = { index ->
+                    speeds.getOrNull(index)?.let {
+                        store.edit(store.settings.copy(systemTts = config.copy(speechRate = it)))
+                    }
+                },
+            )
+            GlassDropdownPreference(
+                title = stringResource(R.string.speech_pitch),
+                items = pitches.map { "${it.toString().removeSuffix(".0")}×" },
+                selectedIndex = pitches.indexOf(config.pitch),
+                backdrop = currentGlassOverlayBackdrop(),
+                onSelectedIndexChange = { index ->
+                    pitches.getOrNull(index)?.let {
+                        store.edit(store.settings.copy(systemTts = config.copy(pitch = it)))
+                    }
+                },
+            )
+        }
         TtsProvider.NONE, TtsProvider.QWEN, TtsProvider.DOUBAO -> Unit
     }
 }
