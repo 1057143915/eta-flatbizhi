@@ -91,6 +91,7 @@ import io.github.mangi.eta.ui.screens.providers.CommunityCatalogProviderScreen
 import io.github.mangi.eta.ui.screens.providers.CommunityCatalogScreen
 import io.github.mangi.eta.ui.screens.providers.ModelProviderDetailScreen
 import io.github.mangi.eta.ui.screens.providers.ModelProviderListScreen
+import io.github.mangi.eta.ui.screens.providers.ProviderModelEditScreen
 import io.github.mangi.eta.ui.screens.backup.DataBackupScreen
 import io.github.mangi.eta.ui.screens.browser.AgentBrowserActivity
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
@@ -123,6 +124,7 @@ import io.github.mangi.eta.ui.screens.terminal.WorkspaceScreen
 import io.github.mangi.eta.ui.screens.imagegen.ImageGenGalleryScreen
 import io.github.mangi.eta.ui.screens.imagegen.ImageGenSettingsScreen
 import io.github.mangi.eta.ui.screens.tools.AgentToolsScreen
+import io.github.mangi.eta.ui.screens.tools.AppInspectSettingsScreen
 import io.github.mangi.eta.ui.screens.tools.WebToolsSettingsScreen
 import io.github.mangi.eta.ui.screens.voice.SpeechOssScreen
 import io.github.mangi.eta.ui.screens.voice.SpeechRecognitionScreen
@@ -715,6 +717,9 @@ fun AgentAppRoot(
                     entry<AppRoute.WebToolsSettings>(swipeDismiss = activeSwipeDismiss) {
                         WebToolsSettingsScreen(onBack = ::popRoute)
                     }
+                    entry<AppRoute.AppInspectSettings>(swipeDismiss = activeSwipeDismiss) {
+                        AppInspectSettingsScreen(onBack = ::popRoute)
+                    }
                     entry<AppRoute.ImageGenSettings>(swipeDismiss = activeSwipeDismiss) {
                         ImageGenSettingsScreen(
                             onBack = ::popRoute,
@@ -1192,13 +1197,22 @@ fun AgentAppRoot(
                     entry<AppRoute.ModelProviderDetail>(swipeDismiss = activeSwipeDismiss) { route ->
                         ModelProviderDetailScreen(
                             providerId = route.providerId,
+                            onNavigate = { target -> pushRoute(target) },
                             onBack = ::popRoute
                         )
                     }
                     entry<AppRoute.ModelProviderNew>(swipeDismiss = activeSwipeDismiss) { route ->
                         ModelProviderDetailScreen(
                             newType = route.providerType,
+                            onNavigate = { target -> pushRoute(target) },
                             onBack = ::popRoute
+                        )
+                    }
+                    entry<AppRoute.ModelEditor>(swipeDismiss = activeSwipeDismiss) { route ->
+                        ProviderModelEditScreen(
+                            providerId = route.providerId,
+                            modelId = route.modelId,
+                            onBack = ::popRoute,
                         )
                     }
             }

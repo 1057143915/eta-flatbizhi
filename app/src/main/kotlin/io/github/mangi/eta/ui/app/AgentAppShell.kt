@@ -683,6 +683,7 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.Terminal -> stringResource(R.string.route_terminal)
     is AppRoute.Tools -> stringResource(R.string.route_tools)
     is AppRoute.WebToolsSettings -> stringResource(R.string.web_tools_settings_title)
+    is AppRoute.AppInspectSettings -> stringResource(R.string.app_inspect_settings_title)
     is AppRoute.ImageGenSettings -> stringResource(R.string.image_gen_settings_title)
     is AppRoute.ImageGenGallery -> stringResource(R.string.image_gen_gallery_title)
     is AppRoute.Skills -> stringResource(R.string.route_skills)
@@ -726,5 +727,8 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.McpServerDetail -> stringResource(R.string.route_mcp_server_detail)
     is AppRoute.ModelProviderDetail -> stringResource(R.string.route_provider_details)
     is AppRoute.ModelProviderNew -> stringResource(R.string.route_new_provider)
+    is AppRoute.ModelEditor -> stringResource(
+        if (route.modelId == null) R.string.page_add_model_532a64 else R.string.page_edit_model_29e31e,
+    )
     null -> stringResource(R.string.app_name)
 }

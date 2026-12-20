@@ -114,6 +114,9 @@ import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.accessibility.AccessibilityProtectionClient
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
+import io.github.mangi.eta.agent.device.RootAccess
+import io.github.mangi.eta.agent.inspect.AppInspectConfig
+import io.github.mangi.eta.agent.inspect.AppInspectTier
 import io.github.mangi.eta.agent.voice.AssistantRoleHelper
 import io.github.mangi.eta.config.PowerAssistantTarget
 import io.github.mangi.eta.config.Prefs
@@ -149,6 +152,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassDialog
@@ -865,6 +869,8 @@ private fun SettingsPageContent(
     val webToolsTitle = stringResource(R.string.web_tools_settings_title)
     val imageGenTitle = stringResource(R.string.image_gen_settings_title)
     val virtualDisplayTitle = stringResource(R.string.settings_virtual_display_title)
+    val appInspectTitle = stringResource(R.string.app_inspect_settings_title)
+    val appInspectSummary = stringResource(R.string.app_inspect_settings_row_summary)
     val linuxEnvTitle = stringResource(R.string.ui_linux_tool_environment_314d22)
     val appearanceTitle = stringResource(R.string.appearance_title)
     val speechTitle = stringResource(R.string.speech_settings_title)
@@ -1086,6 +1092,15 @@ private fun SettingsPageContent(
                             key = Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED,
                             icon = Icons.Rounded.PictureInPictureAlt,
                             history = enhancementHistory,
+                        )
+                    },
+                    SettingsRowSpec(listOf(appInspectTitle, appInspectSummary, "透视", "内存", "View", "反无障碍", "列表提取", "inspect")) {
+                        AppInspectSettingsRow(
+                            context = context,
+                            prefs = agentPrefs,
+                            title = appInspectTitle,
+                            baseSummary = appInspectSummary,
+                            onOpenDetail = { onNavigate(AppRoute.AppInspectSettings) },
                         )
                     },
                     SettingsRowSpec(listOf(linuxEnvTitle)) {
@@ -1591,6 +1606,69 @@ private fun SwitchPref(
             SettingsIcon(icon = icon, enabled = enabled)
         },
         enabled = enabled,
+    )
+}
+
+@Composable
+private fun AppInspectSettingsRow(
+    context: Context,
+    prefs: SharedPreferences?,
+    title: String,
+    baseSummary: String,
+    onOpenDetail: () -> Unit,
+) {
+    val rootState by RootAccess.state.collectAsStateWithLifecycle()
+    var cfg by remember(prefs) {
+        mutableStateOf(AppInspectConfig.fromPreferences(prefs))
+    }
+    DisposableEffect(prefs) {
+        val targetPrefs = prefs ?: return@DisposableEffect onDispose {}
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { changedPrefs, _ ->
+            cfg = AppInspectConfig.fromPreferences(changedPrefs)
+        }
+        targetPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { targetPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    val effectiveSummary = if (cfg.enabled && cfg.effectiveTier == AppInspectTier.ADVANCED) {
+        stringResource(R.string.app_inspect_settings_row_summary_advanced, baseSummary)
+    } else {
+        baseSummary
+    }
+    BasicComponent(
+        title = title,
+        summary = effectiveSummary,
+        startAction = {
+            SettingsIcon(icon = Icons.Rounded.Security, enabled = prefs != null)
+        },
+        endActions = {
+            Switch(
+                checked = cfg.enabled,
+                onCheckedChange = { checked ->
+                    val target = prefs ?: return@Switch
+                    if (checked && !rootState.isGranted) {
+                        Toast.makeText(
+                            context.applicationContext,
+                            context.getString(R.string.app_inspect_root_required_toast),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                        return@Switch
+                    }
+                    if (putBooleanSync(target, Prefs.Keys.AGENT_APP_INSPECT_ENABLED, checked)) {
+                        cfg = cfg.copy(enabled = checked)
+                        Prefs.reconcileAgentPreferences(EtaApp.serviceInstance)
+                    } else {
+                        Toast.makeText(
+                            context.applicationContext,
+                            context.getString(R.string.settings_write_failed),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                },
+                enabled = prefs != null,
+            )
+        },
+        onClick = onOpenDetail,
+        enabled = prefs != null,
     )
 }
 

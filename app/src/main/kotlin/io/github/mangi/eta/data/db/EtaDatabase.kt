@@ -30,7 +30,7 @@ import androidx.room.migration.Migration
         TokenUsageEntity::class,
         ProjectEntity::class,
     ],
-    version = 34,
+    version = 35,
     exportSchema = false,
 )
 internal abstract class EtaDatabase : RoomDatabase() {
@@ -84,6 +84,7 @@ internal abstract class EtaDatabase : RoomDatabase() {
                         MIGRATION_31_32,
                         MIGRATION_32_33,
                         MIGRATION_33_34,
+                        MIGRATION_34_35,
                     )
                     .addCallback(object : Callback() {
                         override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) { createTextChunkCleanup(db) }
@@ -303,6 +304,14 @@ internal abstract class EtaDatabase : RoomDatabase() {
             database.execSQL(
                 "CREATE INDEX IF NOT EXISTS index_conversations_project_id ON conversations (project_id)"
             )
+        }
+
+        internal val MIGRATION_34_35 = Migration(34, 35) { database ->
+            database.execSQL("ALTER TABLE provider_models ADD COLUMN api_protocol_override TEXT")
+            database.execSQL("ALTER TABLE provider_models ADD COLUMN base_url_override TEXT")
+            database.execSQL("ALTER TABLE provider_models ADD COLUMN max_output_tokens INTEGER")
+            database.execSQL("ALTER TABLE provider_models ADD COLUMN reasoning_field TEXT")
+            database.execSQL("ALTER TABLE provider_models ADD COLUMN max_output_tokens_override INTEGER")
         }
 
         private fun createTextChunkCleanup(database: androidx.sqlite.db.SupportSQLiteDatabase) {

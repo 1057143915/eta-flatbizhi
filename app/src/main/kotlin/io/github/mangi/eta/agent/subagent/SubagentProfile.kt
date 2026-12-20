@@ -158,6 +158,7 @@ internal data class SubagentProfile(
             "grep_files",
             "read_image",
             "web_search",
+            io.github.mangi.eta.agent.inspect.AppInspectToolCatalog.TOOL_NAME,
             "fetch_url",
             "get_current_context",
             "search_apps",

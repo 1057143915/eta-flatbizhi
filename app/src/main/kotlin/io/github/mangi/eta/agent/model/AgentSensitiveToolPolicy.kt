@@ -59,5 +59,6 @@ internal object AgentSensitiveToolPolicy {
         "memory_write",
         "character_memory_get",
         "character_memory_write",
+        io.github.mangi.eta.agent.inspect.AppInspectToolCatalog.TOOL_NAME,
     )
 }

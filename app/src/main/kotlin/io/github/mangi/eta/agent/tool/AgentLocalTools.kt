@@ -10,6 +10,8 @@ import io.github.mangi.eta.agent.device.DeviceControlUnavailableException
 import io.github.mangi.eta.agent.device.LocalNetworkPermission
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.device.RootShellDeviceController
+import io.github.mangi.eta.agent.inspect.AppInspectToolCatalog
+import io.github.mangi.eta.agent.inspect.AppInspectToolExecutor
 import io.github.mangi.eta.agent.media.ModelImageBudget
 import io.github.mangi.eta.agent.model.AgentScreenObservationContract
 import io.github.mangi.eta.agent.model.AgentSensitiveToolPolicy
@@ -77,6 +79,7 @@ internal class AgentLocalTools(
     private val deviceSensitiveActionToolsEnabled: () -> Boolean = {
         Prefs.isEnabled(Prefs.Keys.AGENT_DEVICE_SENSITIVE_ACTION_TOOLS)
     },
+    private val supportsImageInput: () -> Boolean = { true },
     private val memoryToolsEnabled: () -> Boolean = {
         runBlocking { AgentMemoryRepository.isEnabled() }
     },
@@ -115,7 +118,12 @@ internal class AgentLocalTools(
     private var activeDisplayId: Int = Display.DEFAULT_DISPLAY
 
     private val browserSessionRef = lazy { browserSession ?: AgentBrowserSession() }
-    private val deviceController = RootShellDeviceController(logger, screenshotExcludedPackages, rootAvailable)
+    private val deviceController = RootShellDeviceController(
+        logger = logger,
+        screenshotExcludedPackages = screenshotExcludedPackages,
+        rootAvailable = rootAvailable,
+        supportsImageInput = supportsImageInput,
+    )
     private val rootCommandExecutor = BoundedRootCommandExecutor(logger, rootAvailable = rootAvailable)
     private val structuredDeviceTools = AgentStructuredDeviceTools(
         context = context,
@@ -125,6 +133,12 @@ internal class AgentLocalTools(
         foregroundAction = ::executeForegroundIntent,
     )
     private val imageTools = AgentImageTools(context, rootCommandExecutor, rootAvailable, imageBudgetProvider)
+    private val appInspectTools = AppInspectToolExecutor(
+        context = context,
+        runRootCommand = rootCommandExecutor::execute,
+        rootAvailable = rootAvailable,
+        activeDisplayId = { activeDisplayId },
+    )
     private val webTools = AgentWebTools(
         transport = WebHttpTransport(AgentHttpClient.client),
         localNetworkAccess = { LocalNetworkPermission.accessState(context).name.lowercase(Locale.ROOT) },
@@ -332,6 +346,7 @@ internal class AgentLocalTools(
                 "skills_install_from_github" -> textResult(skillTools.installFromGitHub(args))
                 AgentTaskListToolCatalog.TOOL_NAME -> TaskListToolExecutor.execute(args)
                 AgentUserQuestionToolCatalog.TOOL_NAME -> UserQuestionToolExecutor.execute(args)
+                AppInspectToolCatalog.TOOL_NAME -> textResult(appInspectTools.execute(args))
                 else -> textResult(
                     errorResult(
                         code = "UNKNOWN_TOOL",

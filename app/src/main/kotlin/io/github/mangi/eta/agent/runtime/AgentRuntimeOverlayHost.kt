@@ -26,10 +26,13 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -39,6 +42,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.overlay.AgentOverlayClearance
 import io.github.mangi.eta.agent.overlay.AgentOverlayState
+import io.github.mangi.eta.agent.overlay.ui.AgentGestureOverlayLayer
 import io.github.mangi.eta.agent.overlay.ui.AgentOverlayCapsule
 import io.github.mangi.eta.agent.overlay.ui.AgentOverlayGlow
 import io.github.mangi.eta.agent.overlay.ui.AgentResultCard
@@ -172,11 +176,14 @@ internal class AgentRuntimeOverlayHost(
 
         // ── 氛围光窗口：全屏触摸穿透，彩虹光圈（后台虚拟屏运行时隐藏流光，仅承载全屏破壁动画） ─
         val glow = createOverlayComposeView {
-            AgentOverlayGlow(
-                state = state.value,
-                corners = screenCornerRadii(),
-                virtualDisplay = virtualDisplayState.value,
-            )
+            Box(modifier = Modifier.fillMaxSize()) {
+                AgentOverlayGlow(
+                    state = state.value,
+                    corners = screenCornerRadii(),
+                    virtualDisplay = virtualDisplayState.value,
+                )
+                AgentGestureOverlayLayer()
+            }
         }
         val glowLp = glowLayoutParams()
         runCatching { wm.addView(glow, glowLp) }.onFailure { throwable ->

@@ -1,7 +1,6 @@
 package io.github.mangi.eta.agent.model
 
-import org.json.JSONArray
-import org.json.JSONObject
+import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,40 +17,27 @@ class AgentSensitiveTranscriptTest {
         assertTrue(AgentSensitiveToolPolicy.isSensitive("search_personal_orders"))
         assertTrue(AgentSensitiveToolPolicy.isSensitive("search_bills"))
         assertTrue(AgentSensitiveToolPolicy.isSensitive("mcp_server_search_deadbeef"))
+        assertTrue(AgentSensitiveToolPolicy.isSensitive("app_inspect"))
     }
 
     @Test
     fun sensitiveToolArgumentsAndResultAreRemovedTogether() {
         val callId = "call_sensitive"
-        val messages = JSONArray()
-            .put(
-                JSONObject()
-                    .put("role", "assistant")
-                    .put("content", JSONObject.NULL)
-                    .put(
-                        "tool_calls",
-                        JSONArray().put(
-                            JSONObject()
-                                .put("id", callId)
-                                .put("type", "function")
-                                .put(
-                                    "function",
-                                    JSONObject()
-                                        .put("name", "set_setting")
-                                        .put(
-                                            "arguments",
-                                            """{"namespace":"global","key":"demo","value":"敏感值"}""",
-                                        ),
-                                ),
-                        ),
+        val messages = listOf(
+            AgentMessage.assistant(
+                toolCalls = listOf(
+                    AgentModelClient.ToolCall(
+                        id = callId,
+                        name = "set_setting",
+                        argumentsJson = """{"namespace":"global","key":"demo","value":"敏感值"}""",
                     ),
-            )
-            .put(
-                JSONObject()
-                    .put("role", "tool")
-                    .put("tool_call_id", callId)
-                    .put("content", """{"ok":true,"password":"secret-value"}"""),
-            )
+                ),
+            ),
+            AgentMessage.ToolResult(
+                toolCallId = callId,
+                content = """{"ok":true,"password":"secret-value"}""",
+            ),
+        )
 
         val encoded = AgentConversationCodec.transcript(
             messages = messages,
@@ -74,67 +60,39 @@ class AgentSensitiveTranscriptTest {
         assertTrue(AgentSensitiveToolPolicy.isSensitive("device_info", """{}"""))
         assertFalse(AgentSensitiveToolPolicy.isSensitive("device_info", """{"target":"status"}"""))
 
-        val messages = JSONArray()
-            .put(
-                JSONObject()
-                    .put("role", "assistant")
-                    .put("content", JSONObject.NULL)
-                    .put(
-                        "tool_calls",
-                        JSONArray()
-                            .put(
-                                JSONObject()
-                                    .put("id", "c_cred")
-                                    .put("type", "function")
-                                    .put(
-                                        "function",
-                                        JSONObject()
-                                            .put("name", "read_credentials")
-                                            .put("arguments", """{"kind":"wifi"}"""),
-                                    ),
-                            )
-                            .put(
-                                JSONObject()
-                                    .put("id", "c_setting")
-                                    .put("type", "function")
-                                    .put(
-                                        "function",
-                                        JSONObject()
-                                            .put("name", "device_info")
-                                            .put("arguments", """{"target":"setting","namespace":"global","key":"token_key"}"""),
-                                    ),
-                            )
-                            .put(
-                                JSONObject()
-                                    .put("id", "c_status")
-                                    .put("type", "function")
-                                    .put(
-                                        "function",
-                                        JSONObject()
-                                            .put("name", "device_info")
-                                            .put("arguments", """{"target":"status"}"""),
-                                    ),
-                            ),
+        val messages = listOf(
+            AgentMessage.assistant(
+                toolCalls = listOf(
+                    AgentModelClient.ToolCall(
+                        id = "c_cred",
+                        name = "read_credentials",
+                        argumentsJson = """{"kind":"wifi"}""",
                     ),
-            )
-            .put(
-                JSONObject()
-                    .put("role", "tool")
-                    .put("tool_call_id", "c_cred")
-                    .put("content", """{"ok":true,"psk":"wifi-super-secret"}"""),
-            )
-            .put(
-                JSONObject()
-                    .put("role", "tool")
-                    .put("tool_call_id", "c_setting")
-                    .put("content", """{"ok":true,"value":"setting-secret-value"}"""),
-            )
-            .put(
-                JSONObject()
-                    .put("role", "tool")
-                    .put("tool_call_id", "c_status")
-                    .put("content", """{"ok":true,"battery":88}"""),
-            )
+                    AgentModelClient.ToolCall(
+                        id = "c_setting",
+                        name = "device_info",
+                        argumentsJson = """{"target":"setting","namespace":"global","key":"token_key"}""",
+                    ),
+                    AgentModelClient.ToolCall(
+                        id = "c_status",
+                        name = "device_info",
+                        argumentsJson = """{"target":"status"}""",
+                    ),
+                ),
+            ),
+            AgentMessage.ToolResult(
+                toolCallId = "c_cred",
+                content = """{"ok":true,"psk":"wifi-super-secret"}""",
+            ),
+            AgentMessage.ToolResult(
+                toolCallId = "c_setting",
+                content = """{"ok":true,"value":"setting-secret-value"}""",
+            ),
+            AgentMessage.ToolResult(
+                toolCallId = "c_status",
+                content = """{"ok":true,"battery":88}""",
+            ),
+        )
 
         val encoded = AgentConversationCodec.transcript(
             messages = messages,

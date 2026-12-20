@@ -4,6 +4,7 @@ import android.content.Context
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityKeeper
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
+import io.github.mangi.eta.agent.device.AgentDeviceProfile
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog
 import io.github.mangi.eta.agent.tool.chat.ConversationHistoryTool
@@ -126,6 +127,7 @@ internal class AgentRuntimeRunExecutor(
             val githubSkillSource = PublicGitHubSkillSource(
                 cacheRoot = appContext.cacheDir,
                 baseClient = AgentHttpClient.client,
+                sharedCache = PublicGitHubSkillSource.processCache,
             )
             val skillContext = SkillContext(
                 installedSkills = skillIndexService.listInstalledSkills()
@@ -254,6 +256,7 @@ internal class AgentRuntimeRunExecutor(
                     request.config.deviceSensitiveActionTools &&
                         currentPermissions().deviceSensitiveActionTools
                 },
+                supportsImageInput = { request.config.supportsImageInput },
                 memoryToolsEnabled = {
                     runBlocking { AgentMemoryRepository.isEnabled() }
                 },
@@ -345,6 +348,7 @@ internal class AgentRuntimeRunExecutor(
                 memoryContext = memoryContext,
                 mcpTools = mcpTools,
                 executionContext = executor.terminalExecutionContext,
+                deviceProfile = AgentDeviceProfile.current(),
                 onProgress = { progressEvent ->
                     acceptEvent(
                         session,
@@ -497,6 +501,7 @@ internal class AgentRuntimeRunExecutor(
                     projectContext?.buildSystemGuidance()?.takeIf { it.isNotBlank() },
                     scheduledRunContext?.buildSystemGuidance()?.takeIf { it.isNotBlank() },
                 ).joinToString("\n\n"),
+                deviceProfile = AgentDeviceProfile.current(),
                 toolFilter = scheduledToolFilter,
                 toolExecutor = runToolExecutor,
                 images = request.images,

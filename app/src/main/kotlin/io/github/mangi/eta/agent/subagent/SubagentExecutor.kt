@@ -1,6 +1,7 @@
 package io.github.mangi.eta.agent.subagent
 
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.device.AgentDeviceProfile
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.AgentModelExecutionException
@@ -29,6 +30,7 @@ internal class SubagentExecutor(
     private val memoryContext: AgentMemoryContext,
     private val mcpTools: JSONArray,
     private val executionContext: TerminalExecutionContext?,
+    private val deviceProfile: AgentDeviceProfile? = null,
     private val onProgress: (AgentEvent.SubagentProgress) -> Unit,
     private val nanoTime: () -> Long = System::nanoTime,
 ) {
@@ -176,6 +178,7 @@ internal class SubagentExecutor(
                 capabilitiesProvider = capabilitiesProvider,
                 sessionId = "$conversationKey-$subagentId",
                 operationId = "${toolCall.id}-$subagentId",
+                deviceProfile = deviceProfile,
                 toolFilter = profile::filterTools,
                 onEvent = { childEvent ->
                     val force = tracker.onChildEvent(childEvent)
@@ -560,6 +563,18 @@ internal class SubagentExecutor(
                         }
                     }
                     false
+                }
+
+                is AgentEvent.ModelRetryScheduled -> {
+                    val delaySeconds = (event.delayMs / 1_000).coerceAtLeast(1)
+                    currentAction = AppStrings.get(
+                        R.string.subagent_i18n_action_retrying,
+                        "模型暂时不可用，%1\$d 秒后重试（%2\$d/%3\$d）…",
+                        delaySeconds,
+                        event.attempt,
+                        event.maxAttempts,
+                    )
+                    true
                 }
 
                 else -> false

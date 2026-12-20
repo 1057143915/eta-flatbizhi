@@ -81,3 +81,8 @@
 -keep class * implements io.github.mangi.eta.agent.plugin.js.QuickJsNativeBridge$HostBridge {
     public java.lang.String call(java.lang.String, java.lang.String);
 }
+
+# 应用运行时透视自校准探针类与字段名必须保留，确保 Release/Coexist 开启 R8 后可解析 DEX 字段名完成自校准。
+-keep class io.github.mangi.eta.agent.inspect.AppInspectCalibrationProbe {
+    *;
+}

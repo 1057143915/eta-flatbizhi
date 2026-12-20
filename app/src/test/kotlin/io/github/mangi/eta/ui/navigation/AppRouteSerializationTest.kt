@@ -25,9 +25,13 @@ class AppRouteSerializationTest {
             AppRoute.Terminal,
             AppRoute.Tools,
             AppRoute.WebToolsSettings,
+            AppRoute.AppInspectSettings,
             AppRoute.ImageGenSettings,
             AppRoute.ImageGenGallery,
             AppRoute.Skills,
+            AppRoute.Plugins,
+            AppRoute.PluginDetail("plugin-1"),
+            AppRoute.PluginPanel("plugin-1", "panel-1"),
             AppRoute.ScheduledTasks,
             AppRoute.ScheduledTaskDetail("task-1"),
             AppRoute.ScheduledTaskEditor(),
@@ -62,9 +66,12 @@ class AppRouteSerializationTest {
             AppRoute.McpServers,
             AppRoute.McpServerDetail("mcp-server"),
             AppRoute.ModelProviderDetail("provider"),
+            AppRoute.ModelProviderNew(NewProviderType.Custom),
             AppRoute.ModelProviderNew(NewProviderType.OpenAiCompatible),
             AppRoute.ModelProviderNew(NewProviderType.Anthropic),
             AppRoute.ModelProviderNew(NewProviderType.Gemini),
+            AppRoute.ModelEditor("provider"),
+            AppRoute.ModelEditor("provider", "model"),
         )
         val json = Json { ignoreUnknownKeys = true }
 

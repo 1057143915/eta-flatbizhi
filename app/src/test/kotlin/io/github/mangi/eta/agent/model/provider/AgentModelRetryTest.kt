@@ -1,8 +1,11 @@
 package io.github.mangi.eta.agent.model.provider
 
+import io.github.mangi.eta.agent.model.AgentMessage
 import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
 import io.github.mangi.eta.agent.runtime.AgentRunController
-import org.json.JSONArray
+import java.io.IOException
+import java.net.SocketTimeoutException
+import javax.net.ssl.SSLHandshakeException
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,9 +15,6 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
-import java.io.IOException
-import java.net.SocketTimeoutException
-import javax.net.ssl.SSLHandshakeException
 
 class AgentModelRetryTest {
     @Test
@@ -86,7 +86,47 @@ class AgentModelRetryTest {
         assertNull(AgentModelFailure.transport(SSLHandshakeException("certificate")))
         assertNull(AgentModelFailure.transport(org.json.JSONException("invalid JSON")))
         assertTrue(AgentModelFailure.stream(JSONObject().put("type", "overloaded_error"), "过载").retryable)
+        assertTrue(AgentModelFailure.stream(JSONObject().put("type", "service_unavailable_error"), "服务暂不可用").retryable)
+        assertTrue(AgentModelFailure.stream(JSONObject().put("code", "SERVICE_UNAVAILABLE"), "服务不可用").retryable)
+        assertTrue(AgentModelFailure.stream(JSONObject().put("type", "Overloaded"), "过载").retryable)
+        assertTrue(AgentModelFailure.stream(JSONObject().put("code", "internal_server_error"), "内部错误").retryable)
+        assertTrue(
+            AgentModelFailure.stream(
+                JSONObject().put("message", "The service is temporarily unavailable. Please retry your request."),
+                "暂不可用",
+            ).retryable,
+        )
+        assertTrue(
+            AgentModelFailure.stream(
+                JSONObject().put("message", "stream disconnected before completion"),
+                "断流",
+            ).retryable,
+        )
+        assertFalse(
+            AgentModelFailure.stream(
+                JSONObject().put("type", "service_unavailable_error").put("code", "insufficient_quota"),
+                "额度不足",
+            ).retryable,
+        )
+        assertFalse(
+            AgentModelFailure.stream(
+                JSONObject().put("type", "FreeUsageLimitError").put("message", "The service is temporarily unavailable"),
+                "套餐限额",
+            ).retryable,
+        )
         assertFalse(AgentModelFailure.stream(JSONObject().put("type", "authentication_error"), "认证失败").retryable)
+        assertEquals("CONTEXT_OVERFLOW", AgentModelFailure.http(413, "").code)
+        assertEquals(
+            "CONTEXT_OVERFLOW",
+            AgentModelFailure.http(400, """{"error":{"message":"decoded body exceeds 50331648 bytes"}}""").code,
+        )
+        // 限流文案中出现 "Too many tokens" 不得误判为 CONTEXT_OVERFLOW，而应保留 429 可重试属性。
+        val throttled = AgentModelFailure.http(
+            429,
+            """{"error":{"message":"ThrottlingException: Too many tokens, please wait before trying again."}}""",
+        )
+        assertEquals("HTTP_429", throttled.code)
+        assertTrue(throttled.retryable)
         assertFalse(AgentModelFailure.http(503, "secret request text").message.orEmpty().contains("secret"))
     }
 
@@ -98,8 +138,13 @@ class AgentModelRetryTest {
     ) = retry.complete(
         initialRound = 1,
         request = ProviderRequest(
-            AgentModelClient.ModelConfig(baseUrl = "https://example.invalid", apiKey = "test-key", model = "test-model", systemPrompt = ""),
-            JSONArray(), JSONArray(),
+            AgentModelClient.ModelConfig(
+                baseUrl = "https://example.invalid",
+                apiKey = "test-key",
+                model = "test-model",
+                systemPrompt = "",
+            ),
+            emptyList(),
         ),
         provider = provider,
         controller = controller,
@@ -108,12 +153,12 @@ class AgentModelRetryTest {
         discardAttemptReasoning = {},
     )
 
-    private fun response() = ProviderResponse(JSONObject().put("content", "完成").put("finish_reason", "stop"))
+    private fun response() = ProviderResponse(AgentMessage.assistant(content = "完成", rawStopReason = "stop"))
 
     private fun provider(action: (ProviderRequest, (ProviderEvent) -> Unit) -> ProviderResponse) =
         object : AgentProviderClient {
             override val id = "test"
-            override val capabilities = ProviderCapabilities(EndpointKind.CHAT_COMPLETIONS, true, true, true, false, false, false)
+            override val capabilities = ProviderCapabilities(EndpointKind.CHAT_COMPLETIONS, toolResultImages = false)
             override fun complete(
                 request: ProviderRequest,
                 runController: AgentRunController,

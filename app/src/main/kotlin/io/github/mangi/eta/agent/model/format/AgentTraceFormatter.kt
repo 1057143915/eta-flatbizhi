@@ -4,6 +4,8 @@ import androidx.annotation.StringRes
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.imagegen.GeneratedImageActivityPayload
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
+import io.github.mangi.eta.agent.inspect.AppInspectToolCatalog
+import io.github.mangi.eta.agent.mcp.McpCatalogTools
 import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
 import io.github.mangi.eta.agent.question.UserQuestionPromptSpec
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
@@ -58,6 +60,7 @@ internal class AgentTraceFormatter {
             "glob_files" -> AppStrings.get(R.string.trace_arg_glob_files, "按路径查找文件")
             "grep_files" -> AppStrings.get(R.string.trace_arg_grep_files, "搜索文件内容")
             "inspect_app" -> AppStrings.get(R.string.trace_arg_inspect_app, "检查应用")
+            AppInspectToolCatalog.TOOL_NAME -> summarizeAppInspectArguments(toolCall.argumentsJson)
             "type_text" -> summarizeTypeText(toolCall.argumentsJson)
             "input_text" -> summarizeTextLength(
                 AppStrings.get(R.string.trace_arg_input_text, "输入文本"),
@@ -133,6 +136,8 @@ internal class AgentTraceFormatter {
             "skills_list_curated" -> AppStrings.get(R.string.trace_arg_skills_list_curated, "浏览精选技能")
             "skills_inspect_github" -> AppStrings.get(R.string.trace_arg_skills_inspect_github, "查看技能详情")
             "skills_install_from_github" -> AppStrings.get(R.string.trace_arg_skills_install_from_github, "安装技能")
+            McpCatalogTools.SEARCH_TOOL -> AppStrings.get(R.string.trace_arg_mcp_search_tools, "检索 MCP 工具")
+            McpCatalogTools.CALL_TOOL -> AppStrings.get(R.string.trace_arg_mcp_call_tool, "调用 MCP 工具")
             "plugin_list" -> "查看已安装插件"
             "plugin_validate" -> "校验插件代码与规范"
             "plugin_stage_install" -> "打包暂存插件待确认"
@@ -482,6 +487,7 @@ internal class AgentTraceFormatter {
             "wait_for_text" -> AppStrings.get(R.string.trace_res_text_appeared, "已出现目标文本")
             "wait_for_package" -> AppStrings.get(R.string.trace_res_app_ready, "应用已就绪")
             "inspect_app" -> AppStrings.get(R.string.trace_res_app_inspected, "已获取应用信息")
+            AppInspectToolCatalog.TOOL_NAME -> json?.let(::summarizeAppInspectResult) ?: done
             "get_clipboard" -> AppStrings.get(R.string.trace_res_clipboard_read, "已读取剪贴板")
             "set_clipboard" -> AppStrings.get(R.string.trace_res_clipboard_copied, "已复制到剪贴板")
             "search_apps" -> json?.let(::summarizeSearchAppsResult) ?: done
@@ -498,6 +504,30 @@ internal class AgentTraceFormatter {
 
     private fun parseResultJson(result: AgentModelClient.ToolResult): JSONObject? =
         runCatching { JSONObject(result.content) }.getOrNull()
+
+    private fun summarizeAppInspectArguments(argumentsJson: String): String =
+        runCatching {
+            val args = JSONObject(argumentsJson)
+            when (args.optString("action")) {
+                "view_tree" -> AppStrings.get(R.string.trace_arg_app_inspect_view_tree, "透视原生 View 树")
+                "extract_list" -> AppStrings.get(R.string.trace_arg_app_inspect_extract_list, "提取列表数据")
+                "inspect_object" -> AppStrings.get(R.string.trace_arg_app_inspect_object, "查看运行时对象")
+                "find_instances" -> AppStrings.get(R.string.trace_arg_app_inspect_find, "检索内存实例")
+                else -> AppStrings.get(R.string.tool_app_inspect, "应用运行时透视")
+            }
+        }.getOrDefault(AppStrings.get(R.string.tool_app_inspect, "应用运行时透视"))
+
+    private fun summarizeAppInspectResult(json: JSONObject): String {
+        val nodeCount = json.optInt("node_count", -1)
+        val returnedCount = json.optInt("returned_count", -1)
+        val matchedCount = json.optInt("matched_count", -1)
+        return when {
+            returnedCount >= 0 -> AppStrings.get(R.string.trace_res_app_inspect_list, "已提取 %1\$d 条列表数据", returnedCount)
+            nodeCount >= 0 -> AppStrings.get(R.string.trace_res_app_inspect_tree, "已透视 %1\$d 个原生节点", nodeCount)
+            matchedCount >= 0 -> AppStrings.get(R.string.trace_res_app_inspect_instances, "已命中 %1\$d 个实例", matchedCount)
+            else -> AppStrings.get(R.string.trace_res_done, "完成")
+        }
+    }
 
     /**
      * 网页错误正文、搜索词和页面标题可能回显私密 URL，只保留计数。动作与主机已在参数摘要中，

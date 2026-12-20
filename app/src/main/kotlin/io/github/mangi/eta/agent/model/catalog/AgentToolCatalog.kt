@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.model.catalog
 
+import io.github.mangi.eta.agent.inspect.AppInspectToolCatalog
 import io.github.mangi.eta.agent.plugin.tool.AgentPluginToolCatalog
 import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
 import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
@@ -16,6 +17,8 @@ internal object AgentToolCatalog {
         deviceDirectTools: Boolean = true,
         deviceSensitiveReadTools: Boolean = false,
         deviceSensitiveActionTools: Boolean = false,
+        appInspectTools: Boolean = false,
+        appInspectAdvanced: Boolean = false,
         skillGitHubDiscovery: Boolean = false,
         skillGitHubInstall: Boolean = false,
         memoryTools: Boolean = false,
@@ -28,6 +31,9 @@ internal object AgentToolCatalog {
             AgentTaskListToolCatalog.appendTo(tools)
             AgentUserQuestionToolCatalog.appendTo(tools)
             AgentContextAppToolCatalog.appendTo(tools)
+            if (appInspectTools) {
+                AppInspectToolCatalog.appendTo(tools, advanced = appInspectAdvanced)
+            }
             AgentGestureToolCatalog.appendTo(tools)
             AgentTextSystemToolCatalog.appendTo(tools)
             AgentDeviceToolCatalog.appendTo(

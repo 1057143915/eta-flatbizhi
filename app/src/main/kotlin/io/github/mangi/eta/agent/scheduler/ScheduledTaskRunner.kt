@@ -403,10 +403,24 @@ internal object ScheduledTaskRunner {
                 AgentRuntimeClient(context, AndroidAgentLogger).cancelRun(runId)
             }
         }
-        val runResult = try {
+        val runOutcome = try {
             AgentRuntimeClient(context, AndroidAgentLogger).run(request) { _ -> }
         } finally {
             watchdog.cancel()
+        }
+        val runResult = when (runOutcome) {
+            is AgentRuntimeClient.RunOutcome.Completed -> runOutcome.result
+            AgentRuntimeClient.RunOutcome.Detached -> {
+                // 定时任务执行器自身持有运行记录与看门狗，等待意外中断时显式取消孤儿运行，保持库与 Runtime 一致。
+                runCatching { AgentRuntimeClient(context, AndroidAgentLogger).cancelRun(runId) }
+                AgentRuntimeWire.RunResult(
+                    runId = runId,
+                    ok = false,
+                    content = "",
+                    error = context.getString(R.string.runtime_err_wait_interrupted),
+                    contextSnapshotRef = runId,
+                )
+            }
         }
 
         val finishedAt = System.currentTimeMillis()
@@ -519,6 +533,9 @@ internal object ScheduledTaskRunner {
 
     private suspend fun resolveTaskModelConfig(task: ScheduledTask): AgentModelClient.ModelConfig? {
         val base = RuntimeConfigRepository.runtimeConfigFor(task.modelId) ?: return null
+        val inspectCfg = io.github.mangi.eta.agent.inspect.AppInspectConfig.fromPreferences(
+            Prefs.localAgentPreferences(),
+        )
         return applyTaskPolicyToModelConfig(
             base = base,
             task = task,
@@ -529,6 +546,9 @@ internal object ScheduledTaskRunner {
             globalDeviceSensitiveReadTools = Prefs.isEnabled(Prefs.Keys.AGENT_DEVICE_SENSITIVE_READ_TOOLS),
             globalDeviceSensitiveActionTools = Prefs.isEnabled(Prefs.Keys.AGENT_DEVICE_SENSITIVE_ACTION_TOOLS),
             globalSubagentTools = Prefs.isEnabled(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
+            globalAppInspectTools = inspectCfg.enabled,
+            globalAppInspectAdvanced = inspectCfg.enabled &&
+                inspectCfg.effectiveTier == io.github.mangi.eta.agent.inspect.AppInspectTier.ADVANCED,
         )
     }
 
@@ -548,6 +568,8 @@ internal object ScheduledTaskRunner {
         globalDeviceSensitiveReadTools: Boolean,
         globalDeviceSensitiveActionTools: Boolean,
         globalSubagentTools: Boolean,
+        globalAppInspectTools: Boolean = false,
+        globalAppInspectAdvanced: Boolean = false,
     ): AgentModelClient.ModelConfig {
         val explicitEffort = task.resolvedReasoningEffort
         val capabilities = base.reasoningCapabilities
@@ -569,6 +591,8 @@ internal object ScheduledTaskRunner {
                 (task.capabilities.deviceReadTools || task.capabilities.deviceActionTools),
             deviceSensitiveReadTools = globalDeviceSensitiveReadTools && task.capabilities.deviceReadTools,
             deviceSensitiveActionTools = globalDeviceSensitiveActionTools && task.capabilities.deviceActionTools,
+            appInspectTools = globalAppInspectTools,
+            appInspectAdvanced = globalAppInspectTools && globalAppInspectAdvanced,
             subagentTools = globalSubagentTools,
         )
     }
