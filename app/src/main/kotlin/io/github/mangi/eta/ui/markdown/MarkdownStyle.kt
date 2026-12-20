@@ -32,13 +32,16 @@ internal val EditorialLineHeightStyle = LineHeightStyle(
  * - 关闭或强度为 0 时返回透明阴影，等价于无阴影；
  * - 上游 4.6.0 的 Compose 版本里 Shadow.blurRadius 是 Float，且没有 alpha 参数，
  *   所以透明度做进 color 里。
+ *
+ * 用高浓度、零偏移的黑色轮廓（而非原来的低浓度下偏移）：白字压在浅色壁图上时，
+ * 四周都有一圈紧贴的黑边，可读性明显提升；强度滑块控制轮廓厚度。
  */
 internal fun chatTextShadow(enabled: Boolean, radius: Float): Shadow {
     val r = radius.coerceIn(0f, 8f)
     if (!enabled || r <= 0f) return Shadow(color = Color.Transparent)
     return Shadow(
-        color = Color.Black.copy(alpha = 0.32f),
-        offset = Offset(0f, 1f),
+        color = Color.Black.copy(alpha = 0.85f),
+        offset = Offset.Zero,
         blurRadius = r,
     )
 }
