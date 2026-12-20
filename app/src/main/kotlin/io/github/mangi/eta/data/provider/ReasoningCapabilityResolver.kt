@@ -32,10 +32,10 @@ internal object ReasoningCapabilityResolver {
         }
         return catalogCapabilities(sourceType, model.modelId)
             ?: familyCapabilities(sourceType, model.modelId)
-            ?: ModelReasoningCapabilities(
-                defaultEnabled = true,
-                mandatory = true,
-            )
+            // 标记为支持思考、但内置目录里没有档位的模型（如带供应商前缀的网关模型）：
+            // 兜底给一整套档位。若这里返回只有 mandatory 的空能力，selectableEfforts 只剩
+            // DEFAULT 一项，悬浮胶囊/输入框的思考按钮会因 options.size<=1 而完全点不动。
+            ?: capabilities(lowToMax, canDisable = true, defaultEffort = ReasoningEffort.MEDIUM)
     }
 
     fun catalogCapabilities(
