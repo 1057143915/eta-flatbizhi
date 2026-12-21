@@ -22,7 +22,7 @@ internal object EtaFlatLinks {
     const val DEFAULT_BAIDU_URL = "https://pan.baidu.com/s/1zrte_j3EfO3IE7GxD2kMuQ?pwd=af50"
     const val DEFAULT_BAIDU_PASSCODE = "af50"
 
-    const val UPDATE_MANIFEST_BRANCH = "feat/chat-flat-rich-ui"
+    const val UPDATE_MANIFEST_BRANCH = "release-meta"
     const val UPDATE_MANIFEST_RAW_URL =
         "https://raw.githubusercontent.com/ZhengNan-dev/eta-flat/$UPDATE_MANIFEST_BRANCH/update.json"
     const val CHANGELOG_WEB_URL =
