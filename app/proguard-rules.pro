@@ -70,6 +70,9 @@
 -keep class io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayCommandMain {
     public static void main(java.lang.String[]);
 }
+-keep class io.github.mangi.eta.agent.context.DmpSqliteQueryMain {
+    public static void main(java.lang.String[]);
+}
 
 # QuickJS JNI 桥接类与回调接口必须保留，避免 Release/Coexist 开启 R8 混淆后找不到方法签名。
 -keep class io.github.mangi.eta.agent.plugin.js.QuickJsNativeBridge {

@@ -26,14 +26,30 @@ import top.yukonga.miuix.kmp.glass.GlassTextFieldDefaults
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+internal class BackdropRecordingGuard {
+    @Volatile
+    var isRecording: Boolean = false
+}
+
 @Composable
 internal fun rememberGlassBackdrop(
     containerColor: Color = MiuixTheme.colorScheme.surface,
+    recordingGuard: BackdropRecordingGuard? = null,
 ): LayerBackdrop? {
     if (!isRuntimeShaderSupported()) return null
     return rememberLayerBackdrop {
-        drawRect(containerColor)
-        drawContent()
+        if (recordingGuard != null) {
+            recordingGuard.isRecording = true
+            try {
+                drawRect(containerColor)
+                drawContent()
+            } finally {
+                recordingGuard.isRecording = false
+            }
+        } else {
+            drawRect(containerColor)
+            drawContent()
+        }
     }
 }
 
@@ -73,6 +89,7 @@ internal fun rememberCompositeGlassBackdrop(
 internal class DemandSceneBackdrop(
     private val delegate: LayerBackdrop,
     private val fallbackColor: Color = Color.Transparent,
+    private val recordingGuard: BackdropRecordingGuard? = null,
 ) : Backdrop {
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -110,6 +127,12 @@ internal class DemandSceneBackdrop(
         layerBlock: (GraphicsLayerScope.() -> Unit)?,
         downscaleFactor: Float,
     ) {
+        if (recordingGuard?.isRecording == true) {
+            if (fallbackColor.alpha > 0f) {
+                drawRect(fallbackColor)
+            }
+            return
+        }
         lastSampledNanos = System.nanoTime()
         if (!isActive) {
             mainHandler.post {

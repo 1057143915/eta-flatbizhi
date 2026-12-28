@@ -100,13 +100,15 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
-import io.github.mangi.eta.agent.model.AgentFileReferencePromptCodec
+import io.github.mangi.eta.agent.model.AgentComposerMessageCodec
 import io.github.mangi.eta.agent.overlay.toolDisplayName
 import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
 import io.github.mangi.eta.agent.question.FormattedUserQuestionReply
 import io.github.mangi.eta.agent.question.UserQuestionPromptSpec
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
+import io.github.mangi.eta.ui.components.chat.composer.ChatSkillInvocationPillRow
+import io.github.mangi.eta.ui.components.chat.composer.buildSentMentionAnnotatedText
 import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardBorder
 import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardSurface
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
@@ -118,6 +120,8 @@ import io.github.mangi.eta.ui.markdown.THINKING_LINE_HEIGHT_SP
 import io.github.mangi.eta.ui.markdown.rich.LocalMarkdownMessageId
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.AgentMessageUi
+import io.github.mangi.eta.ui.model.ComposerSentMentionHighlightUi
+import io.github.mangi.eta.ui.model.ComposerSentSkillPillUi
 import io.github.mangi.eta.ui.model.RunTraceMessageUi
 import io.github.mangi.eta.ui.model.SuggestionChipsMessageUi
 import io.github.mangi.eta.ui.model.SystemNoticeCode
@@ -142,6 +146,9 @@ import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.iconForTool
 import io.github.mangi.eta.ui.components.label
+import io.github.mangi.eta.ui.components.pulseAlpha
+import io.github.mangi.eta.ui.components.rememberDrawPhasePulse
+import io.github.mangi.eta.ui.components.rememberSteppedPhase
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -357,55 +364,25 @@ private fun decodeViaRootCachedCopy(
  */
 @Composable
 fun AITypingIndicator(modifier: Modifier = Modifier) {
-    val infiniteTransition = rememberInfiniteTransition(label = "dots")
+    val phase = rememberSteppedPhase(TypingDotsPeriodMs)
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         repeat(3) { index ->
-            val delay = index * 150
-            val alpha by infiniteTransition.animateFloat(
-                initialValue = 0.3f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(600, delayMillis = delay, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "alpha"
-            )
+            val offset = index * 150f / TypingDotsPeriodMs
             Box(
                 modifier = Modifier
                     .size(6.dp)
-                    .graphicsLayer(alpha = alpha)
+                    .graphicsLayer { alpha = phase.value?.let { pulseAlpha((it - offset + 1f) % 1f, minAlpha = 0.3f) } ?: 1f }
                     .background(MiuixTheme.colorScheme.onSurfaceVariantSummary, CircleShape)
             )
         }
     }
 }
 
-/**
- * 只有正在执行的状态才持有无限动画。历史思考和工具条目保持静态，避免长会话里
- * 每个已完成节点都持续产生帧时钟与状态更新。
- */
-@Composable
-internal fun rememberActivePulse(
-    active: Boolean,
-    label: String,
-): Float {
-    if (!active) return 1f
-    val transition = rememberInfiniteTransition(label = label)
-    val alpha by transition.animateFloat(
-        initialValue = 0.58f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(820, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "${label}_alpha",
-    )
-    return alpha
-}
+private const val TypingDotsPeriodMs = 1_200
 
 @Composable
 internal fun ChatMessageItem(
@@ -479,10 +456,14 @@ internal fun ChatMessageItem(
             },
             modifier = modifier,
         )
-        is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ContextCompaction) {
-            ContextCompactionMarker(message = message, modifier = modifier)
-        } else {
-            AgentMessageBlock(
+        is SystemNoticeMessageUi -> when (message.code) {
+            SystemNoticeCode.ContextCompaction -> ContextCompactionMarker(message = message, modifier = modifier)
+            SystemNoticeCode.ModelRetry -> ModelRetryStandaloneRow(
+                message = message,
+                assistantOverlay = assistantOverlay,
+                modifier = modifier,
+            )
+            else -> AgentMessageBlock(
                 message = AgentMessageUi(
                     id = message.id,
                     content = buildString {
@@ -611,7 +592,26 @@ private fun UserMessageBubble(
 ) {
     val haptic = LocalHapticFeedback.current
     val visiblePrompt = remember(message.content) {
-        AgentFileReferencePromptCodec.parse(message.content)
+        AgentComposerMessageCodec.parse(message.content)
+    }
+    val sentSkills = remember(visiblePrompt.explicitSkills) {
+        visiblePrompt.explicitSkills.map { skill ->
+            ComposerSentSkillPillUi(
+                skillId = skill.skillId,
+                skillName = skill.skillName,
+                description = skill.description,
+                source = skill.source,
+            )
+        }
+    }
+    val sentMentions = remember(visiblePrompt.mentionHighlights) {
+        visiblePrompt.mentionHighlights.map { highlight ->
+            ComposerSentMentionHighlightUi(
+                start = highlight.start,
+                end = highlight.end,
+                label = highlight.label,
+            )
+        }
     }
     val showTimestamp = !assistantOverlay && LocalAppearanceSettings.current.showMessageTimestamp
     val timestampText = remember(message.createdAt, showTimestamp) {
@@ -627,11 +627,28 @@ private fun UserMessageBubble(
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val overlayBubbleColor = if (isDark) Color(0xFF37393D) else Color(0xFFE5E7EA)
     val imagePreviewer = LocalChatImagePreviewer.current
-    val hasTextBubble = visiblePrompt.references.isNotEmpty() || visiblePrompt.request.isNotBlank()
+    val hasTextBubble = visiblePrompt.hasVisibleContent
+    val primaryColor = MiuixTheme.colorScheme.primary
+    val formattedRequest = remember(visiblePrompt.request, sentMentions, primaryColor, isDark) {
+        buildSentMentionAnnotatedText(
+            text = visiblePrompt.request,
+            highlights = sentMentions,
+            accentColor = primaryColor,
+            isDark = isDark,
+        )
+    }
     val bubbleContent: @Composable () -> Unit = {
-        if (visiblePrompt.references.isNotEmpty()) {
+        if (sentSkills.isNotEmpty()) {
+            ChatSkillInvocationPillRow(
+                skills = sentSkills,
+                modifier = Modifier.padding(
+                    bottom = if (visiblePrompt.fileReferences.isNotEmpty() || visiblePrompt.request.isNotBlank()) 8.dp else 0.dp,
+                ),
+            )
+        }
+        if (visiblePrompt.fileReferences.isNotEmpty()) {
             SentFileReferenceFlow(
-                references = visiblePrompt.references,
+                references = visiblePrompt.fileReferences,
                 modifier = Modifier.padding(
                     bottom = if (visiblePrompt.request.isNotBlank()) 8.dp else 0.dp,
                 ),
@@ -644,7 +661,7 @@ private fun UserMessageBubble(
                 onOpenMenu = if (assistantOverlay) null else onOpenMenu,
             ) {
                 Text(
-                    text = visiblePrompt.request,
+                    text = formattedRequest,
                     style = MiuixTheme.textStyles.body1.copy(
                         lineHeight = 23.sp,
                         lineHeightStyle = EditorialLineHeightStyle,
@@ -794,9 +811,11 @@ private fun UserMessageImages(
     }
     // 普通 HashMap 只在点击瞬间或飞行绘制时读取，列表滚动更新坐标不触发任何组合状态写入。
     val itemBounds = remember(messageId) { HashMap<Int, Rect>() }
+    val itemBitmaps = remember(messageId) { HashMap<Int, ImageBitmap>() }
 
     if (single) {
         val bitmap = rememberDataUrlBitmap(images[0]) ?: return
+        itemBitmaps[0] = bitmap
         val rawRatio = bitmap.width.toFloat() / bitmap.height.toFloat().coerceAtLeast(1f)
         val ratio = rawRatio.coerceIn(0.54f, 1.85f)
         val maxW = when {
@@ -827,6 +846,7 @@ private fun UserMessageImages(
                         initialIndex = 0,
                         groupKey = messageId,
                         sourceBoundsProvider = { itemBounds[it] },
+                        placeholderBitmapProvider = { itemBitmaps[it] },
                         sourceCornerRadius = cornerRadius,
                     )
                 }
@@ -861,6 +881,7 @@ private fun UserMessageImages(
     ) {
         images.forEachIndexed { index, dataUrl ->
             val bitmap = rememberDataUrlBitmap(dataUrl) ?: return@forEachIndexed
+            itemBitmaps[index] = bitmap
             UserMessageImageCard(
                 bitmap = bitmap,
                 width = cardW,
@@ -878,6 +899,7 @@ private fun UserMessageImages(
                             initialIndex = index,
                             groupKey = messageId,
                             sourceBoundsProvider = { itemBounds[it] },
+                            placeholderBitmapProvider = { itemBitmaps[it] },
                             sourceCornerRadius = cornerRadius,
                         )
                     }
@@ -1369,10 +1391,7 @@ internal fun ThinkingRow(
     // 自动模式下高度上限覆盖到收起动画结束，退出过程不会先撑开再收拢。
     val tailWindow = manualExpanded == null
 
-    val pulseAlpha = rememberActivePulse(
-        active = message.isStreaming,
-        label = "thinking_pulse",
-    )
+    val pulse = rememberDrawPhasePulse(active = message.isStreaming, minAlpha = 0.58f)
 
     // compact 模式渲染在工作过程时间线内，节点徽章已承担图标，这里只保留文字与展开控制。
     val containerModifier = if (compact) {
@@ -1418,7 +1437,7 @@ internal fun ThinkingRow(
                     contentDescription = null,
                     modifier = Modifier
                         .size(15.dp)
-                        .graphicsLayer(alpha = if (message.isStreaming) pulseAlpha else 1f),
+                        .graphicsLayer { alpha = pulse?.value ?: 1f },
                     tint = if (message.isStreaming) {
                         MiuixTheme.colorScheme.primary
                     } else {

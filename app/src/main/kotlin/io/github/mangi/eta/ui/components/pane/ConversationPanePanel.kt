@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DriveFileMove
@@ -147,6 +148,7 @@ internal fun ConversationPanePanel(
     onConversationTogglePin: (ConversationSummaryUi) -> Unit,
     onConversationRename: (ConversationSummaryUi) -> Unit,
     onConversationExport: (ConversationSummaryUi) -> Unit,
+    onConversationCopyId: (ConversationSummaryUi) -> Unit = {},
     onConversationDelete: (ConversationSummaryUi) -> Unit,
     onConversationsBatchDelete: (List<String>) -> Unit = {},
     onCreateProject: () -> Unit = {},
@@ -412,6 +414,7 @@ internal fun ConversationPanePanel(
                                                             onMoveToProject = { onConversationMoveToProject(conversation) },
                                                             onRemoveFromProject = { onConversationRemoveFromProject(conversation) },
                                                             onExport = { onConversationExport(conversation) },
+                                                            onCopyId = { onConversationCopyId(conversation) },
                                                             onDelete = { onConversationDelete(conversation) },
                                                         )
                                                     }
@@ -485,6 +488,7 @@ internal fun ConversationPanePanel(
                                             onMoveToProject = { onConversationMoveToProject(conversation) },
                                             onRemoveFromProject = { onConversationRemoveFromProject(conversation) },
                                             onExport = { onConversationExport(conversation) },
+                                            onCopyId = { onConversationCopyId(conversation) },
                                             onDelete = { onConversationDelete(conversation) },
                                         )
                                     }
@@ -792,6 +796,7 @@ private fun ConversationHistoryRow(
     onMoveToProject: () -> Unit = {},
     onRemoveFromProject: () -> Unit = {},
     onExport: () -> Unit,
+    onCopyId: () -> Unit = {},
     onDelete: () -> Unit,
 ) {
     var showActionMenu by remember { mutableStateOf(false) }
@@ -1017,6 +1022,7 @@ private fun ConversationHistoryRow(
         val moveProjectText = stringResource(R.string.project_move_action)
         val removeProjectText = stringResource(R.string.project_remove_action)
         val exportText = stringResource(R.string.action_export)
+        val copyIdText = stringResource(R.string.action_copy_conversation_id)
         val batchSelectText = stringResource(R.string.conversation_batch_select_action)
         val deleteText = stringResource(R.string.action_delete)
         val overlayBackdrop = currentGlassOverlayBackdrop() ?: backdrop
@@ -1055,6 +1061,14 @@ private fun ConversationHistoryRow(
                     },
                 )
             }
+            GlassPopupItem(
+                text = copyIdText,
+                icon = Icons.Rounded.ContentCopy,
+                onClick = {
+                    showActionMenu = false
+                    onCopyId()
+                },
+            )
             GlassPopupItem(
                 text = exportText,
                 icon = MiuixIcons.Glass.Download,

@@ -12,6 +12,10 @@ import androidx.compose.runtime.snapshots.Snapshot
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.device.RootAccess
+import io.github.mangi.eta.agent.model.AgentComposerDirectives
+import io.github.mangi.eta.agent.model.AgentComposerMessageCodec
+import io.github.mangi.eta.agent.model.AgentContextReference
+import io.github.mangi.eta.agent.model.AgentExplicitSkillInvocation
 import io.github.mangi.eta.agent.model.AgentFileReference
 import io.github.mangi.eta.agent.model.AgentFileReferencePolicy
 import io.github.mangi.eta.agent.model.AgentFileReferencePromptCodec
@@ -62,6 +66,8 @@ import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.AgentModelPickerProjector
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
+import io.github.mangi.eta.ui.model.ComposerCallbacks
+import io.github.mangi.eta.ui.model.ComposerUiState
 import io.github.mangi.eta.ui.model.ConversationPaneUiState
 import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
 import io.github.mangi.eta.ui.model.MessageEditUiState
@@ -75,6 +81,12 @@ import io.github.mangi.eta.ui.model.QuotedMessageUi
 import io.github.mangi.eta.ui.model.SystemNoticeCode
 import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
+import io.github.mangi.eta.ui.state.composer.ComposerAutocompleteController
+import io.github.mangi.eta.ui.state.composer.ComposerBuiltinCommandIds
+import io.github.mangi.eta.ui.state.composer.ComposerDirectCommandIntent
+import io.github.mangi.eta.ui.state.composer.ComposerQueryContext
+import io.github.mangi.eta.ui.state.composer.ComposerSubmissionResolver
+import io.github.mangi.eta.ui.state.composer.ComposerSuggestionRegistry
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
@@ -199,10 +211,81 @@ internal class AgentAppState(
             return projectId?.let { id -> projects.firstOrNull { it.id == id } }
         }
 
-    var homeState by mutableStateOf(
+    /** 供壳层（`AgentAppRoot`）注册页面级跳转回调，供 `/` 指令无缝触发。 */
+    internal data class ComposerHostBridge(
+        val onOpenTerminal: () -> Unit = {},
+        val onOpenBrowser: () -> Unit = {},
+        val onExportCurrentConversation: () -> Unit = {},
+    )
+
+    var composerHostBridge: ComposerHostBridge = ComposerHostBridge()
+
+    var composerUiState by mutableStateOf(ComposerUiState())
+        private set
+
+    private val composerController: ComposerAutocompleteController by lazy(LazyThreadSafetyMode.NONE) {
+        ComposerAutocompleteController(
+            scope = scope,
+            registry = ComposerSuggestionRegistry.createDefault(
+                appContext = appContext,
+                currentProjectProvider = { currentConversationProject },
+            ),
+            queryContextProvider = ::buildComposerQueryContext,
+            onExecuteBuiltinCommand = ::executeComposerBuiltinCommand,
+            onStateChanged = { next -> composerUiState = next },
+        )
+    }
+
+    val composerCallbacks: ComposerCallbacks
+        get() = composerController.callbacks
+
+    private val rawHomeState = mutableStateOf(
         selectedConversationId?.let(conversationsById::get) ?: emptyChatState(defaultReasoningEffort(null))
     )
-        private set
+
+    var homeState: AgentChatHomeUiState
+        get() = rawHomeState.value.let { current ->
+            val callbacks = composerCallbacks
+            val state = composerUiState
+            if (current.composerState === state && current.composerCallbacks === callbacks) {
+                current
+            } else {
+                current.copy(
+                    composerState = state,
+                    composerCallbacks = callbacks,
+                )
+            }
+        }
+        private set(value) {
+            rawHomeState.value = value
+        }
+
+    private fun buildComposerQueryContext(): ComposerQueryContext {
+        val convId = selectedConversationId
+        val project = currentConversationProject
+        return ComposerQueryContext(
+            isStreaming = homeState.isStreaming,
+            isEditingMessage = homeState.messageEdit != null,
+            isRoleplay = homeState.roleplay != null,
+            hasMessages = homeState.messages.isNotEmpty() || homeState.hasEarlierMessages,
+            canCompactContext = homeState.canCompactContext,
+            currentConversationId = convId,
+            currentProjectId = project?.id,
+            conversations = conversationPaneState.conversations,
+            attachedFilePaths = homeState.pendingFileReferences.mapTo(mutableSetOf()) { it.reference.absolutePath },
+            workspaceRoot = ComposerSuggestionRegistry.resolveWorkspaceRoot(appContext, project),
+        )
+    }
+
+    private fun executeComposerBuiltinCommand(commandId: String) {
+        when (commandId) {
+            ComposerBuiltinCommandIds.COMPACT -> compactCurrentContext()
+            ComposerBuiltinCommandIds.STOP -> stopCurrentRun()
+            ComposerBuiltinCommandIds.TERMINAL -> composerHostBridge.onOpenTerminal()
+            ComposerBuiltinCommandIds.BROWSER -> composerHostBridge.onOpenBrowser()
+            ComposerBuiltinCommandIds.EXPORT -> composerHostBridge.onExportCurrentConversation()
+        }
+    }
 
     var modelPickerState by mutableStateOf(AgentModelPickerUiState())
         private set
@@ -1274,6 +1357,7 @@ internal class AgentAppState(
         cancelHistoryPageLoad()
         conversationSelectionJob?.cancel()
         attachmentController.invalidatePendingOwner()
+        composerController.reset(initialText = state.input)
         currentDraftReasoningCustomized = false
         selectedConversationId = conversationId
         homeState = state
@@ -1561,6 +1645,7 @@ internal class AgentAppState(
         conversationLoadFailed = false
         if (homeState.messageEdit != null) cancelMessageEdit()
         attachmentController.invalidatePendingOwner()
+        composerController.reset()
         currentDraftReasoningCustomized = false
         selectedConversationId = null
         draftProjectId = validProjectId
@@ -2028,7 +2113,7 @@ internal class AgentAppState(
         if (!homeState.isConversationLoaded) return
         val target = homeState.queuedMessages.firstOrNull { it.id == id } ?: return
         if (homeState.isStreaming && !homeState.isCompacting) {
-            if (target.pendingImages.isNotEmpty()) {
+            if (!AgentMessageQueueReducer.canSteerInActiveRun(target)) {
                 val headState = AgentMessageQueueReducer.promoteToQueueHead(homeState, id)
                 if (headState !== homeState) {
                     updateCurrentConversation(headState, updateTimestamp = false)
@@ -2069,6 +2154,7 @@ internal class AgentAppState(
 
     fun prefillDraft(text: String) {
         if (!homeState.isConversationLoaded) return
+        composerController.reset(initialText = text)
         updateCurrentConversation(
             homeState.copy(
                 input = text,
@@ -2081,12 +2167,22 @@ internal class AgentAppState(
 
     fun recallQueuedMessage(id: String, currentDraftText: String) {
         if (!homeState.isConversationLoaded) return
+        val target = homeState.queuedMessages.firstOrNull { it.id == id } ?: return
+        val currentInlineTokens = composerUiState.inlineTokens
         val nextState = AgentMessageQueueReducer.recallToDraft(
             state = homeState,
             currentInputText = currentDraftText,
             id = id,
         ) ?: return
-        updateCurrentConversation(nextState, updateTimestamp = false)
+        val (restoredText, restoredTokens) = ComposerSubmissionResolver.restoreFromQueued(
+            currentDraftText = currentDraftText,
+            currentInlineTokens = currentInlineTokens,
+            queuedContent = target.content,
+            explicitSkills = target.explicitSkills,
+            contextReferences = target.contextReferences,
+        )
+        composerController.reset(initialTokens = restoredTokens, initialText = restoredText)
+        updateCurrentConversation(nextState.copy(input = restoredText), updateTimestamp = false)
     }
 
     fun removeQueuedMessage(id: String) {
@@ -2126,17 +2222,50 @@ internal class AgentAppState(
     ) {
         if (!homeState.isConversationLoaded || homeState.isCompacting ||
             selectedConversationId in pendingConversationDeletes) return
-        val rawPrompt = (submittedText ?: homeState.input).trim()
+        val rawInput = submittedText ?: homeState.input
+        val activeInlineTokens = composerUiState.inlineTokens
+
+        // 直接键入本地斜杠控制指令时前置截断执行，绝不入队也不发往模型。
+        val directCommand = ComposerSubmissionResolver.parseDirectSlashCommand(
+            rawText = rawInput,
+            inlineTokens = activeInlineTokens,
+            isEditingMessage = homeState.messageEdit != null,
+        )
+        if (directCommand != null) {
+            composerController.reset()
+            when (directCommand) {
+                is ComposerDirectCommandIntent.Builtin -> executeComposerBuiltinCommand(directCommand.commandId)
+            }
+            return
+        }
+
         val pendingImages = homeState.pendingImages
         val pendingFileReferences = homeState.pendingFileReferences
         val activeQuote = if (homeState.messageEdit == null) homeState.quotedMessage else null
-        if (rawPrompt.isBlank() && pendingImages.isEmpty() && pendingFileReferences.isEmpty()) {
+        val resolved = ComposerSubmissionResolver.resolveSubmission(
+            rawText = rawInput,
+            inlineTokens = activeInlineTokens,
+            pendingFileReferences = pendingFileReferences,
+            conversationsById = conversationPaneState.conversations.associateBy { it.id },
+            currentConversationId = selectedConversationId,
+        )
+        val mergedFileReferences = resolved.mergedFileReferences
+        val explicitSkills = resolved.explicitSkills
+        val directives = resolved.directives
+        if (
+            resolved.requestText.isBlank() &&
+            pendingImages.isEmpty() &&
+            mergedFileReferences.isEmpty() &&
+            explicitSkills.isEmpty() &&
+            !resolved.hasDirectives
+        ) {
             return
         }
-        val prompt = prependQuotedMessage(activeQuote, rawPrompt)
+        val prompt = prependQuotedMessage(activeQuote, resolved.requestText)
         if (!homeState.isStreaming) {
             homeState.messageEdit?.takeIf { it.preserveFollowingMessages }?.let { edit ->
                 val updated = RoleplayConversationReducer.edit(homeState, edit.targetMessageId, prompt) ?: return
+                composerController.reset(initialTokens = edit.previousInlineTokens, initialText = edit.previousInput)
                 updateCurrentConversation(updated.copy(
                     input = edit.previousInput,
                     pendingImages = edit.previousImages,
@@ -2148,10 +2277,9 @@ internal class AgentAppState(
                 return
             }
         }
-        val fileReferences = pendingFileReferences.map { it.reference }
         if (
             !AgentFileReferencePolicy.canSend(
-                references = fileReferences,
+                references = mergedFileReferences,
                 terminalToolsEnabled = agentBooleanForUi(Prefs.Keys.AGENT_TERMINAL_TOOLS) &&
                     (Prefs.isToolEnabled("read_file") || Prefs.isToolEnabled("terminal")),
             )
@@ -2164,15 +2292,29 @@ internal class AgentAppState(
             return
         }
 
+        // 将内联 `@文件` 与 `+` 附件条按绝对路径合并去重为统一的 `PendingFileReferenceUi` 列表。
+        val existingByPath = pendingFileReferences.associateBy { it.reference.absolutePath }
+        val mergedPendingFiles = mergedFileReferences.mapIndexed { idx, ref ->
+            existingByPath[ref.absolutePath] ?: PendingFileReferenceUi(
+                id = "inline-file-$idx-${UUID.randomUUID()}",
+                reference = ref,
+            )
+        }
+
         if (homeState.isStreaming) {
-            val queued = QueuedMessageUi(
+            val candidateQueued = QueuedMessageUi(
                 id = "queue-${UUID.randomUUID()}",
                 content = prompt,
                 pendingImages = pendingImages,
-                pendingFileReferences = pendingFileReferences,
-                immediateInterrupt = immediateInterrupt && pendingImages.isEmpty(),
+                pendingFileReferences = mergedPendingFiles,
+                immediateInterrupt = false,
+                explicitSkills = explicitSkills,
+                contextReferences = directives.contextReferences,
             )
-            if (immediateInterrupt && pendingImages.isNotEmpty()) {
+            val canSteerNow = AgentMessageQueueReducer.canSteerInActiveRun(candidateQueued)
+            val queued = candidateQueued.copy(immediateInterrupt = immediateInterrupt && canSteerNow)
+            composerController.reset()
+            if (immediateInterrupt && !canSteerNow) {
                 updateCurrentConversation(
                     state = AgentMessageQueueReducer.enqueueAtHead(homeState, queued),
                     updateTimestamp = false,
@@ -2238,12 +2380,15 @@ internal class AgentAppState(
             draftOrchestratorEnabled = null
             refreshCurrentToolProfile()
         }
+        composerController.reset()
         dispatchMessageToConversation(
             conversationId = conversationId,
             state = homeState,
             prompt = prompt,
             pendingImages = pendingImages,
-            pendingFileReferences = pendingFileReferences,
+            pendingFileReferences = mergedPendingFiles,
+            explicitSkills = explicitSkills,
+            directives = directives,
             editBoundary = editBoundary,
         )
     }
@@ -2320,12 +2465,18 @@ internal class AgentAppState(
             ).show()
             return
         }
+        val queuedDirectives = AgentComposerDirectives(
+            explicitSkillIds = item.explicitSkills.map { it.skillId },
+            contextReferences = item.contextReferences,
+        )
         dispatchMessageToConversation(
             conversationId = targetConversationId,
             state = state,
             prompt = item.content,
             pendingImages = item.pendingImages,
             pendingFileReferences = item.pendingFileReferences,
+            explicitSkills = item.explicitSkills,
+            directives = queuedDirectives,
             editBoundary = null,
             preserveCurrentDraft = true,
         )
@@ -2337,15 +2488,22 @@ internal class AgentAppState(
         prompt: String,
         pendingImages: List<PendingImageUi>,
         pendingFileReferences: List<PendingFileReferenceUi>,
+        explicitSkills: List<AgentExplicitSkillInvocation> = emptyList(),
+        directives: AgentComposerDirectives = AgentComposerDirectives.EMPTY,
         editBoundary: AgentConversationRevisionReducer.Boundary?,
         preserveCurrentDraft: Boolean = false,
     ) {
         val fileReferences = pendingFileReferences.map { it.reference }
         val runtimePrompt = AgentFileReferencePromptCodec.format(prompt, fileReferences)
+        val persistedUserContent = AgentComposerMessageCodec.format(
+            request = prompt,
+            fileReferences = fileReferences,
+            explicitSkills = explicitSkills,
+        )
         val runId = "run-${UUID.randomUUID()}"
         val userMessage = UserMessageUi(
             id = editBoundary?.userMessage?.id ?: "user-$runId",
-            content = runtimePrompt,
+            content = persistedUserContent,
             images = pendingImages.map { it.dataUrl },
             isEdited = editBoundary != null,
             createdAt = editBoundary?.userMessage?.createdAt?.takeIf { it > 0L } ?: System.currentTimeMillis(),
@@ -2368,7 +2526,7 @@ internal class AgentAppState(
             ?.userMessage
             ?.content
             ?.defaultConversationTitleFromMessage()
-        val nextAutoTitle = defaultConversationTitle(prompt, fileReferences)
+        val nextAutoTitle = defaultConversationTitle(prompt, fileReferences, explicitSkills, directives.contextReferences)
         val hasPriorUserMessages = state.hasEarlierMessages || state.messages.any { it is UserMessageUi }
         val isInitialTurn = editBoundary == null &&
             !conversationId.isReadOnlyExternalArchiveConversation() &&
@@ -2430,11 +2588,13 @@ internal class AgentAppState(
                 )
             },
             reasoningEffort = state.reasoningEffort,
+            directives = directives,
         )
     }
 
     fun beginMessageEdit(messageId: String) {
         if (homeState.isStreaming || homeState.messageEdit != null || isBranchingCurrentConversation) return
+        val savedInlineTokens = composerUiState.inlineTokens
         if (homeState.roleplay != null) {
             if (messageId !in homeState.roleplayMessages.links) return
             val content = when (val message = homeState.messages.firstOrNull { it.id == messageId }) {
@@ -2442,10 +2602,18 @@ internal class AgentAppState(
                 is AgentMessageUi -> message.content
                 else -> return
             }
+            composerController.reset(initialText = content)
             updateCurrentConversation(homeState.copy(
                 input = content, pendingImages = emptyList(), pendingFileReferences = emptyList(),
-                messageEdit = MessageEditUiState(messageId, homeState.input, homeState.pendingImages,
-                    homeState.pendingFileReferences, hasLaterTurns = false, preserveFollowingMessages = true),
+                messageEdit = MessageEditUiState(
+                    targetMessageId = messageId,
+                    previousInput = homeState.input,
+                    previousImages = homeState.pendingImages,
+                    previousFileReferences = homeState.pendingFileReferences,
+                    hasLaterTurns = false,
+                    preserveFollowingMessages = true,
+                    previousInlineTokens = savedInlineTokens,
+                ),
             ))
             return
         }
@@ -2458,16 +2626,18 @@ internal class AgentAppState(
                 mimeType = dataUrl.imageMimeType(),
             )
         }
-        val parsedPrompt = AgentFileReferencePromptCodec.parse(boundary.userMessage.content)
-        val fileReferences = parsedPrompt.references.mapIndexed { index, reference ->
+        val parsedPrompt = AgentComposerMessageCodec.parse(boundary.userMessage.content)
+        val (restoredInput, restoredTokens) = ComposerSubmissionResolver.restoreForEdit(parsedPrompt)
+        val fileReferences = parsedPrompt.fileReferences.mapIndexed { index, reference ->
             PendingFileReferenceUi(
                 id = "edit-${boundary.userMessage.id}-file-$index",
                 reference = reference,
             )
         }
+        composerController.reset(initialTokens = restoredTokens, initialText = restoredInput)
         updateCurrentConversation(
             homeState.copy(
-                input = parsedPrompt.request,
+                input = restoredInput,
                 pendingImages = images,
                 pendingFileReferences = fileReferences,
                 messageEdit = MessageEditUiState(
@@ -2476,6 +2646,7 @@ internal class AgentAppState(
                     previousImages = homeState.pendingImages,
                     previousFileReferences = homeState.pendingFileReferences,
                     hasLaterTurns = boundary.laterTurnCount > 0,
+                    previousInlineTokens = savedInlineTokens,
                 ),
             )
         )
@@ -2484,6 +2655,7 @@ internal class AgentAppState(
 
     fun cancelMessageEdit() {
         val edit = homeState.messageEdit ?: return
+        composerController.reset(initialTokens = edit.previousInlineTokens, initialText = edit.previousInput)
         updateCurrentConversation(
             homeState.copy(
                 input = edit.previousInput,
@@ -2644,6 +2816,7 @@ internal class AgentAppState(
         reasoningEffort: ReasoningEffort,
         operation: String = AgentRuntimeWire.OP_CHAT,
         rewriteTargetMessageId: String? = null,
+        directives: AgentComposerDirectives = AgentComposerDirectives.EMPTY,
     ) {
         if (conversationId in pendingConversationDeletes || !runStore.register(runId, conversationId)) return
         // 发送即绑定：会话记住本轮实际使用的模型，回落到默认模型时也随之更新。
@@ -2762,6 +2935,16 @@ internal class AgentAppState(
                 }
                 return@launch
             }
+            val normalizedDirectives = directives.normalized()
+            val handoffPayload = if (normalizedDirectives.isEmpty) {
+                conversationId
+            } else {
+                AgentUiHandoffPayload(
+                    conversationId = conversationId,
+                    explicitSkillIds = normalizedDirectives.explicitSkillIds,
+                    contextReferences = normalizedDirectives.contextReferences,
+                ).toJson()
+            }
             val outcome = runInterruptible {
                 AgentRuntimeClient(appContext, AndroidAgentLogger).run(
                     request = AgentRuntimeWire.RunRequest(
@@ -2775,8 +2958,10 @@ internal class AgentAppState(
                         handoff = AgentRuntimeWire.EntryHandoff(
                             id = runId,
                             source = AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE,
-                            payload = conversationId,
+                            payload = handoffPayload,
                         ),
+                        explicitSkillIds = normalizedDirectives.explicitSkillIds,
+                        contextReferences = normalizedDirectives.contextReferences,
                     ),
                     onEvent = { event -> enqueueRunEvent(runId, event) },
                 )
@@ -2833,13 +3018,15 @@ internal class AgentAppState(
     private fun defaultConversationTitle(
         request: String,
         references: List<AgentFileReference>,
-    ): String = AgentFileReferencePolicy
-        .titleSource(request, references)
+        explicitSkills: List<AgentExplicitSkillInvocation> = emptyList(),
+        contextReferences: List<AgentContextReference> = emptyList(),
+    ): String = AgentComposerMessageCodec
+        .titleSource(request, references, explicitSkills, contextReferences)
         .defaultConversationTitle()
 
     private fun String.defaultConversationTitleFromMessage(): String {
-        val parsed = AgentFileReferencePromptCodec.parse(this)
-        return defaultConversationTitle(parsed.request, parsed.references)
+        val parsed = AgentComposerMessageCodec.parse(this)
+        return defaultConversationTitle(parsed.request, parsed.fileReferences, parsed.explicitSkills)
     }
 
     private fun showCompactedRevisionNotice() {

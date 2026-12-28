@@ -53,9 +53,16 @@ fun ScaffoldPage(
     content: LazyListScope.() -> Unit,
 ) {
     val surfaceColor = MiuixTheme.colorScheme.surface
-    val pageBackdrop = rememberGlassBackdrop(surfaceColor)
-    val demandPageBackdrop = remember(pageBackdrop, surfaceColor) {
-        pageBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = surfaceColor) }
+    val recordingGuard = remember { BackdropRecordingGuard() }
+    val pageBackdrop = rememberGlassBackdrop(surfaceColor, recordingGuard = recordingGuard)
+    val demandPageBackdrop = remember(pageBackdrop, surfaceColor, recordingGuard) {
+        pageBackdrop?.let {
+            DemandSceneBackdrop(
+                it,
+                fallbackColor = surfaceColor,
+                recordingGuard = recordingGuard,
+            )
+        }
     }
     if (demandPageBackdrop != null) {
         LaunchedEffect(demandPageBackdrop.isActive) {
@@ -155,9 +162,16 @@ fun PageScaffold(
     ) -> Unit,
 ) {
     val surfaceColor = MiuixTheme.colorScheme.surface
-    val pageBackdrop = rememberGlassBackdrop(surfaceColor)
-    val demandPageBackdrop = remember(pageBackdrop, surfaceColor) {
-        pageBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = surfaceColor) }
+    val recordingGuard = remember { BackdropRecordingGuard() }
+    val pageBackdrop = rememberGlassBackdrop(surfaceColor, recordingGuard = recordingGuard)
+    val demandPageBackdrop = remember(pageBackdrop, surfaceColor, recordingGuard) {
+        pageBackdrop?.let {
+            DemandSceneBackdrop(
+                it,
+                fallbackColor = surfaceColor,
+                recordingGuard = recordingGuard,
+            )
+        }
     }
     if (demandPageBackdrop != null) {
         LaunchedEffect(demandPageBackdrop.isActive) {

@@ -39,6 +39,11 @@ class AgentRoundBudgetTest {
         assertEquals(22, AgentRoundBudget.deriveSoftReminderRound(35))
         assertEquals(32, AgentRoundBudget.deriveSoftReminderRound(50))
         assertEquals(78, AgentRoundBudget.deriveSoftReminderRound(120))
+        assertEquals(65_000, AgentRoundBudget.deriveSoftReminderRound(100_000))
+        val huge = Int.MAX_VALUE / 2
+        val hugeSoft = AgentRoundBudget.deriveSoftReminderRound(huge)
+        assertEquals(((huge.toLong() * 65L) / 100L).toInt(), hugeSoft)
+        assertEquals(true, hugeSoft in 3 until huge)
     }
 
     @Test
@@ -110,11 +115,18 @@ class AgentRoundBudgetTest {
         assertEquals(AgentRoundBudget.MIN_EXECUTOR_ROUNDS, clampedLow.effectiveExecutorHardStop)
         assertEquals(AgentRoundBudget.MIN_ORCHESTRATOR_CYCLES, clampedLow.effectiveOrchestratorMaxCycles)
 
-        val clampedHigh = AgentRoundBudget.fromJson(
-            """{"preset":"custom","normal_hard_stop":999,"executor_hard_stop":999,"orchestrator_max_cycles":99}""",
+        val largeCustom = AgentRoundBudget.fromJson(
+            """{"preset":"custom","normal_hard_stop":500,"executor_hard_stop":2000,"orchestrator_max_cycles":100}""",
         )
-        assertEquals(AgentRoundBudget.MAX_NORMAL_ROUNDS, clampedHigh.effectiveNormalHardStop)
-        assertEquals(AgentRoundBudget.MAX_EXECUTOR_ROUNDS, clampedHigh.effectiveExecutorHardStop)
-        assertEquals(AgentRoundBudget.MAX_ORCHESTRATOR_CYCLES, clampedHigh.effectiveOrchestratorMaxCycles)
+        assertEquals(500, largeCustom.effectiveNormalHardStop)
+        assertEquals(2000, largeCustom.effectiveExecutorHardStop)
+        assertEquals(100, largeCustom.effectiveOrchestratorMaxCycles)
+
+        val hugeCustom = AgentRoundBudget.fromJson(
+            """{"preset":"custom","normal_hard_stop":100000,"executor_hard_stop":${Int.MAX_VALUE / 2},"orchestrator_max_cycles":9999}""",
+        )
+        assertEquals(100_000, hugeCustom.effectiveNormalHardStop)
+        assertEquals(Int.MAX_VALUE / 2, hugeCustom.effectiveExecutorHardStop)
+        assertEquals(9999, hugeCustom.effectiveOrchestratorMaxCycles)
     }
 }

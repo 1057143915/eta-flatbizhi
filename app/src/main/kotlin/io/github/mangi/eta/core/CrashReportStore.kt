@@ -39,7 +39,9 @@ internal object CrashReportStore {
     private const val DIAGNOSTIC_DIR = "diagnostics"
     private const val CRASH_CHANNEL_ID = "eta_crash_report"
     internal const val CRASH_NOTIFICATION_ID = 0x457401
-    private const val MAX_EXIT_TRACE_BYTES = 16 * 1024
+    private const val MAX_EXIT_TRACE_BYTES = 1024 * 1024
+    private const val MAX_TEXT_TRACE_BYTES = 16 * 1024
+    private const val MAX_TOMBSTONE_FRAMES = 32
 
     @Volatile
     private var installed = false
@@ -109,8 +111,26 @@ internal object CrashReportStore {
         breadcrumbs.toList()
     }
 
+    private fun stripControlChars(input: String, keepNewlines: Boolean = true): String {
+        var needsClean = false
+        for (ch in input) {
+            val isBad = ch == '\u007F' || (ch < ' ' && ch != '\t' && (!keepNewlines || (ch != '\n' && ch != '\r')))
+            if (isBad) {
+                needsClean = true
+                break
+            }
+        }
+        if (!needsClean) return input
+        val sb = StringBuilder(input.length)
+        for (ch in input) {
+            val isBad = ch == '\u007F' || (ch < ' ' && ch != '\t' && (!keepNewlines || (ch != '\n' && ch != '\r')))
+            if (!isBad) sb.append(ch)
+        }
+        return sb.toString()
+    }
+
     internal fun sanitizeSensitiveText(input: String): String {
-        var out = input.replace('\r', ' ').replace('\n', ' ')
+        var out = stripControlChars(input.replace('\r', ' ').replace('\n', ' '), keepNewlines = false)
         out = BEARER_REGEX.replace(out, "Bearer [REDACTED]")
         out = KEY_PREFIX_REGEX.replace(out, "[REDACTED_KEY]")
         out = AUTH_HEADER_REGEX.replace(out) { "${it.groupValues[1]}: [REDACTED]" }
@@ -141,13 +161,12 @@ internal object CrashReportStore {
         }
 
         val reasonName = exitReasonLabel(candidate.reason)
-        val traceSnippet = runCatching {
+        val traceBytes = runCatching {
             candidate.traceInputStream?.use { stream ->
-                val buf = ByteArray(MAX_EXIT_TRACE_BYTES)
-                val n = stream.read(buf)
-                if (n > 0) String(buf, 0, n, Charsets.UTF_8) else ""
+                readBoundedBytes(stream, MAX_EXIT_TRACE_BYTES)
             }
-        }.getOrNull().orEmpty()
+        }.getOrNull() ?: ByteArray(0)
+        val traceSnippet = formatExitTrace(candidate.reason, traceBytes)
 
         val reportText = buildString {
             append(buildEnvironmentHeader(appContext, candidate.processName))
@@ -484,6 +503,406 @@ internal object CrashReportStore {
             reason == ApplicationExitInfo.REASON_CRASH_NATIVE ||
             reason == ApplicationExitInfo.REASON_ANR ||
             reason == ApplicationExitInfo.REASON_LOW_MEMORY
+
+    private fun readBoundedBytes(stream: java.io.InputStream, maxBytes: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream(minOf(maxBytes, 8 * 1024))
+        val buf = ByteArray(4 * 1024)
+        var remaining = maxBytes
+        while (remaining > 0) {
+            val read = stream.read(buf, 0, minOf(buf.size, remaining))
+            if (read <= 0) break
+            out.write(buf, 0, read)
+            remaining -= read
+        }
+        return out.toByteArray()
+    }
+
+    internal fun formatExitTrace(reason: Int, bytes: ByteArray): String {
+        if (bytes.isEmpty()) return ""
+        if (reason == ApplicationExitInfo.REASON_CRASH_NATIVE && looksLikeBinary(bytes)) {
+            val parsed = runCatching { parseNativeTombstoneProto(bytes) }.getOrNull()
+            if (!parsed.isNullOrBlank()) return parsed
+            val ascii = extractReadableAsciiSnippets(bytes, limit = 12)
+            return buildString {
+                append("[Native tombstone binary: ").append(bytes.size).append(" bytes]")
+                if (ascii.isNotEmpty()) {
+                    append('\n')
+                    ascii.forEach { append(sanitizeSensitiveText(it)).append('\n') }
+                }
+            }.trimEnd()
+        }
+        val textBytes = if (bytes.size > MAX_TEXT_TRACE_BYTES) bytes.copyOf(MAX_TEXT_TRACE_BYTES) else bytes
+        return stripControlChars(String(textBytes, Charsets.UTF_8), keepNewlines = true)
+    }
+
+    private fun looksLikeBinary(bytes: ByteArray): Boolean {
+        val sampleLen = minOf(bytes.size, 256)
+        var nonText = 0
+        for (i in 0 until sampleLen) {
+            val b = bytes[i].toInt() and 0xFF
+            if (b == 0) return true
+            if (b < 0x20 && b != 0x09 && b != 0x0A && b != 0x0D) {
+                nonText++
+            }
+        }
+        return nonText > sampleLen / 10
+    }
+
+    private fun extractReadableAsciiSnippets(bytes: ByteArray, limit: Int): List<String> {
+        val snippets = ArrayList<String>(limit)
+        val current = StringBuilder()
+        for (raw in bytes) {
+            val b = raw.toInt() and 0xFF
+            if (b in 0x20..0x7E) {
+                current.append(b.toChar())
+            } else {
+                if (current.length >= 10) {
+                    snippets += current.toString().take(180)
+                    if (snippets.size >= limit) return snippets
+                }
+                current.setLength(0)
+            }
+        }
+        if (current.length >= 10 && snippets.size < limit) {
+            snippets += current.toString().take(180)
+        }
+        return snippets
+    }
+
+    private data class TombstoneFrame(
+        val relPc: Long = 0L,
+        val pc: Long = 0L,
+        val functionName: String = "",
+        val functionOffset: Long = 0L,
+        val fileName: String = "",
+        val buildId: String = "",
+    )
+
+    private data class TombstoneThread(
+        val id: Int = 0,
+        val name: String = "",
+        val frames: MutableList<TombstoneFrame> = mutableListOf(),
+        val notes: MutableList<String> = mutableListOf(),
+    )
+
+    private data class TombstoneSignal(
+        val number: Int = 0,
+        val name: String = "",
+        val code: Int = 0,
+        val codeName: String = "",
+        val hasFaultAddress: Boolean = false,
+        val faultAddress: Long = 0L,
+    )
+
+    private class ProtoReader(
+        private val data: ByteArray,
+        private var pos: Int = 0,
+        private val end: Int = data.size,
+    ) {
+        fun hasMore(): Boolean = pos < end
+
+        fun readVarint(): Long? {
+            var result = 0L
+            var shift = 0
+            while (shift < 64 && pos < end) {
+                val b = data[pos++].toInt() and 0xFF
+                result = result or ((b and 0x7F).toLong() shl shift)
+                if ((b and 0x80) == 0) return result
+                shift += 7
+            }
+            return null
+        }
+
+        fun readLengthDelimited(): Pair<Int, Int>? {
+            val len = readVarint() ?: return null
+            if (len < 0L || len > (end - pos).toLong()) return null
+            val start = pos
+            pos += len.toInt()
+            return start to pos
+        }
+
+        fun readString(): String? {
+            val (start, limit) = readLengthDelimited() ?: return null
+            return stripControlChars(String(data, start, limit - start, Charsets.UTF_8), keepNewlines = true)
+        }
+
+        fun skip(wireType: Int): Boolean = when (wireType) {
+            0 -> readVarint() != null
+            1 -> {
+                if (pos + 8 > end) false else {
+                    pos += 8
+                    true
+                }
+            }
+            2 -> readLengthDelimited() != null
+            5 -> {
+                if (pos + 4 > end) false else {
+                    pos += 4
+                    true
+                }
+            }
+            else -> false
+        }
+    }
+
+    /**
+     * 轻量纯 Kotlin AOSP `tombstone.proto` 解码器（零额外 protobuf 依赖，严格有界）。
+     * 字段号依据 AOSP `system/core/debuggerd/proto/tombstone.proto`。
+     */
+    private fun parseNativeTombstoneProto(bytes: ByteArray): String? {
+        val reader = ProtoReader(bytes)
+        var buildFingerprint = ""
+        var timestamp = ""
+        var pid = 0
+        var tid = 0
+        var selinuxLabel = ""
+        var abortMessage = ""
+        val commandLine = mutableListOf<String>()
+        var signal: TombstoneSignal? = null
+        val causes = mutableListOf<String>()
+        var crashThread: TombstoneThread? = null
+        var fallbackThread: TombstoneThread? = null
+        val deferredThreads = LinkedHashMap<Int, TombstoneThread>()
+
+        while (reader.hasMore()) {
+            val tag = reader.readVarint() ?: break
+            val fieldNumber = (tag ushr 3).toInt()
+            val wireType = (tag and 0x07L).toInt()
+            when (fieldNumber) {
+                2 -> if (wireType == 2) buildFingerprint = reader.readString().orEmpty() else if (!reader.skip(wireType)) break
+                4 -> if (wireType == 2) timestamp = reader.readString().orEmpty() else if (!reader.skip(wireType)) break
+                5 -> if (wireType == 0) pid = (reader.readVarint() ?: break).toInt() else if (!reader.skip(wireType)) break
+                6 -> if (wireType == 0) tid = (reader.readVarint() ?: break).toInt() else if (!reader.skip(wireType)) break
+                8 -> if (wireType == 2) selinuxLabel = reader.readString().orEmpty() else if (!reader.skip(wireType)) break
+                9 -> if (wireType == 2) reader.readString()?.let { if (commandLine.size < 4) commandLine += it } else if (!reader.skip(wireType)) break
+                10 -> if (wireType == 2) {
+                    val (s, e) = reader.readLengthDelimited() ?: break
+                    signal = parseSignal(bytes, s, e)
+                } else if (!reader.skip(wireType)) break
+                14 -> if (wireType == 2) abortMessage = reader.readString().orEmpty() else if (!reader.skip(wireType)) break
+                15 -> if (wireType == 2) {
+                    val (s, e) = reader.readLengthDelimited() ?: break
+                    parseCause(bytes, s, e)?.takeIf { it.isNotBlank() }?.let { if (causes.size < 4) causes += it }
+                } else if (!reader.skip(wireType)) break
+                16 -> if (wireType == 2) {
+                    val (s, e) = reader.readLengthDelimited() ?: break
+                    if (tid != 0) {
+                        val key = parseThreadMapEntryKey(bytes, s, e)
+                        if (key == tid || (crashThread == null && fallbackThread == null)) {
+                            parseThreadMapEntry(bytes, s, e)?.let { (entryKey, thread) ->
+                                if (entryKey == tid || thread.id == tid) {
+                                    crashThread = thread
+                                } else if (fallbackThread == null) {
+                                    fallbackThread = thread
+                                }
+                            }
+                        }
+                    } else if (deferredThreads.size < 256) {
+                        parseThreadMapEntry(bytes, s, e)?.let { (key, thread) ->
+                            deferredThreads[key] = thread
+                        }
+                    }
+                } else if (!reader.skip(wireType)) break
+                else -> if (!reader.skip(wireType)) break
+            }
+        }
+
+        val targetThread = crashThread
+            ?: deferredThreads[tid]
+            ?: deferredThreads.values.firstOrNull { it.id == tid }
+            ?: fallbackThread
+            ?: deferredThreads.values.firstOrNull()
+
+        val hasAnyUseful = signal != null || abortMessage.isNotBlank() || causes.isNotEmpty() || targetThread != null
+        if (!hasAnyUseful) return null
+
+        val out = StringBuilder()
+        if (buildFingerprint.isNotBlank()) {
+            out.append("BuildFingerprint: ").append(sanitizeSensitiveText(buildFingerprint)).append('\n')
+        }
+        if (timestamp.isNotBlank()) {
+            out.append("TombstoneTime: ").append(sanitizeSensitiveText(timestamp)).append('\n')
+        }
+        if (pid != 0 || tid != 0) {
+            out.append("pid: ").append(pid).append(", tid: ").append(tid).append('\n')
+        }
+        if (commandLine.isNotEmpty()) {
+            out.append("CmdLine: ").append(sanitizeSensitiveText(commandLine.joinToString(" "))).append('\n')
+        }
+        if (selinuxLabel.isNotBlank()) {
+            out.append("SELinux: ").append(sanitizeSensitiveText(selinuxLabel)).append('\n')
+        }
+        signal?.let { sig ->
+            val sigName = sig.name.ifBlank { "SIG_${sig.number}" }
+            val codeText = sig.codeName.ifBlank { sig.code.toString() }
+            out.append("Signal: ").append(sigName).append(" (").append(sig.number)
+                .append("), code ").append(sig.code).append(" (").append(codeText).append(')')
+            if (sig.hasFaultAddress) {
+                out.append(", fault addr 0x").append(java.lang.Long.toUnsignedString(sig.faultAddress, 16))
+            }
+            out.append('\n')
+        }
+        if (abortMessage.isNotBlank()) {
+            out.append("AbortMessage: ").append(sanitizeSensitiveText(abortMessage).take(600)).append('\n')
+        }
+        causes.forEach { cause ->
+            out.append("Cause: ").append(sanitizeSensitiveText(cause).take(300)).append('\n')
+        }
+        targetThread?.let { thread ->
+            val threadId = if (thread.id != 0) thread.id else tid
+            val threadName = sanitizeSensitiveText(thread.name.ifBlank { "unknown" })
+            out.append("\nThread: ").append(threadName).append(" (tid=").append(threadId).append(")\n")
+            thread.notes.take(4).forEach { note ->
+                out.append("NOTE: ").append(sanitizeSensitiveText(note)).append('\n')
+            }
+            thread.frames.take(MAX_TOMBSTONE_FRAMES).forEachIndexed { idx, frame ->
+                val addr = if (frame.relPc != 0L) frame.relPc else frame.pc
+                val file = sanitizeSensitiveText(frame.fileName.ifBlank { "<unknown>" })
+                out.append('#').append(idx.toString().padStart(2, '0'))
+                    .append(" pc 0x").append(java.lang.Long.toUnsignedString(addr, 16))
+                    .append(' ').append(file)
+                if (frame.functionName.isNotBlank()) {
+                    out.append(" (").append(sanitizeSensitiveText(frame.functionName))
+                    if (frame.functionOffset != 0L) {
+                        out.append("+0x").append(java.lang.Long.toUnsignedString(frame.functionOffset, 16))
+                    }
+                    out.append(')')
+                }
+                if (frame.buildId.isNotBlank()) {
+                    out.append(" (BuildId: ").append(sanitizeSensitiveText(frame.buildId)).append(')')
+                }
+                out.append('\n')
+            }
+        }
+        return out.toString().trimEnd()
+    }
+
+    private fun parseSignal(data: ByteArray, start: Int, end: Int): TombstoneSignal {
+        val reader = ProtoReader(data, start, end)
+        var number = 0
+        var name = ""
+        var code = 0
+        var codeName = ""
+        var hasFaultAddress = false
+        var faultAddress = 0L
+        while (reader.hasMore()) {
+            val tag = reader.readVarint() ?: break
+            val field = (tag ushr 3).toInt()
+            val wire = (tag and 0x07L).toInt()
+            when (field) {
+                1 -> if (wire == 0) number = (reader.readVarint() ?: break).toInt() else if (!reader.skip(wire)) break
+                2 -> if (wire == 2) name = reader.readString().orEmpty() else if (!reader.skip(wire)) break
+                3 -> if (wire == 0) code = (reader.readVarint() ?: break).toInt() else if (!reader.skip(wire)) break
+                4 -> if (wire == 2) codeName = reader.readString().orEmpty() else if (!reader.skip(wire)) break
+                8 -> if (wire == 0) hasFaultAddress = (reader.readVarint() ?: break) != 0L else if (!reader.skip(wire)) break
+                9 -> if (wire == 0) faultAddress = reader.readVarint() ?: break else if (!reader.skip(wire)) break
+                else -> if (!reader.skip(wire)) break
+            }
+        }
+        return TombstoneSignal(number, name, code, codeName, hasFaultAddress, faultAddress)
+    }
+
+    private fun parseCause(data: ByteArray, start: Int, end: Int): String? {
+        val reader = ProtoReader(data, start, end)
+        var humanReadable: String? = null
+        while (reader.hasMore()) {
+            val tag = reader.readVarint() ?: break
+            val field = (tag ushr 3).toInt()
+            val wire = (tag and 0x07L).toInt()
+            if (field == 1 && wire == 2) {
+                humanReadable = reader.readString()
+            } else if (!reader.skip(wire)) {
+                break
+            }
+        }
+        return humanReadable
+    }
+
+    private fun parseThreadMapEntryKey(data: ByteArray, start: Int, end: Int): Int? {
+        val reader = ProtoReader(data, start, end)
+        while (reader.hasMore()) {
+            val tag = reader.readVarint() ?: return null
+            val field = (tag ushr 3).toInt()
+            val wire = (tag and 0x07L).toInt()
+            if (field == 1 && wire == 0) {
+                return reader.readVarint()?.toInt()
+            } else if (!reader.skip(wire)) {
+                return null
+            }
+        }
+        return null
+    }
+
+    private fun parseThreadMapEntry(data: ByteArray, start: Int, end: Int): Pair<Int, TombstoneThread>? {
+        val reader = ProtoReader(data, start, end)
+        var key = 0
+        var thread: TombstoneThread? = null
+        while (reader.hasMore()) {
+            val tag = reader.readVarint() ?: break
+            val field = (tag ushr 3).toInt()
+            val wire = (tag and 0x07L).toInt()
+            when (field) {
+                1 -> if (wire == 0) key = (reader.readVarint() ?: break).toInt() else if (!reader.skip(wire)) break
+                2 -> if (wire == 2) {
+                    val (ts, te) = reader.readLengthDelimited() ?: break
+                    thread = parseThread(data, ts, te)
+                } else if (!reader.skip(wire)) break
+                else -> if (!reader.skip(wire)) break
+            }
+        }
+        return thread?.let { (if (key != 0) key else it.id) to it }
+    }
+
+    private fun parseThread(data: ByteArray, start: Int, end: Int): TombstoneThread {
+        val reader = ProtoReader(data, start, end)
+        var id = 0
+        var name = ""
+        val frames = mutableListOf<TombstoneFrame>()
+        val notes = mutableListOf<String>()
+        while (reader.hasMore()) {
+            val tag = reader.readVarint() ?: break
+            val field = (tag ushr 3).toInt()
+            val wire = (tag and 0x07L).toInt()
+            when (field) {
+                1 -> if (wire == 0) id = (reader.readVarint() ?: break).toInt() else if (!reader.skip(wire)) break
+                2 -> if (wire == 2) name = reader.readString().orEmpty() else if (!reader.skip(wire)) break
+                4 -> if (wire == 2) {
+                    val (fs, fe) = reader.readLengthDelimited() ?: break
+                    if (frames.size < MAX_TOMBSTONE_FRAMES) {
+                        frames += parseBacktraceFrame(data, fs, fe)
+                    }
+                } else if (!reader.skip(wire)) break
+                7 -> if (wire == 2) reader.readString()?.let { if (notes.size < 4) notes += it } else if (!reader.skip(wire)) break
+                else -> if (!reader.skip(wire)) break
+            }
+        }
+        return TombstoneThread(id = id, name = name, frames = frames, notes = notes)
+    }
+
+    private fun parseBacktraceFrame(data: ByteArray, start: Int, end: Int): TombstoneFrame {
+        val reader = ProtoReader(data, start, end)
+        var relPc = 0L
+        var pc = 0L
+        var functionName = ""
+        var functionOffset = 0L
+        var fileName = ""
+        var buildId = ""
+        while (reader.hasMore()) {
+            val tag = reader.readVarint() ?: break
+            val field = (tag ushr 3).toInt()
+            val wire = (tag and 0x07L).toInt()
+            when (field) {
+                1 -> if (wire == 0) relPc = reader.readVarint() ?: break else if (!reader.skip(wire)) break
+                2 -> if (wire == 0) pc = reader.readVarint() ?: break else if (!reader.skip(wire)) break
+                4 -> if (wire == 2) functionName = reader.readString().orEmpty() else if (!reader.skip(wire)) break
+                5 -> if (wire == 0) functionOffset = reader.readVarint() ?: break else if (!reader.skip(wire)) break
+                6 -> if (wire == 2) fileName = reader.readString().orEmpty() else if (!reader.skip(wire)) break
+                8 -> if (wire == 2) buildId = reader.readString().orEmpty() else if (!reader.skip(wire)) break
+                else -> if (!reader.skip(wire)) break
+            }
+        }
+        return TombstoneFrame(relPc, pc, functionName, functionOffset, fileName, buildId)
+    }
 
     private fun exitReasonLabel(reason: Int): String = when (reason) {
         ApplicationExitInfo.REASON_CRASH -> "CRASH"

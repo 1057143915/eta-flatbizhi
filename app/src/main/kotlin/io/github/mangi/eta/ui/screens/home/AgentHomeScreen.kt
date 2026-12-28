@@ -44,6 +44,7 @@ internal fun AgentHomeScreen(
     isDrawerOpen: Boolean = false,
     isBranching: Boolean = false,
     topInset: Dp = 0.dp,
+    onBrowserCompanionVisibilityChanged: (Boolean) -> Unit = {},
     pendingPluginInstall: PendingPluginInstall? = null,
     pendingPluginInstallBusy: Boolean = false,
     onConfirmPluginInstall: (String) -> Unit = {},
@@ -142,6 +143,7 @@ internal fun AgentHomeScreen(
                     },
                     onRunTraceClick = { onAction(AgentHomeAction.ExpandRunTrace) },
                     onOpenBrowser = { onAction(AgentHomeAction.OpenBrowser) },
+                    onBrowserCompanionVisibilityChanged = onBrowserCompanionVisibilityChanged,
                     hasEarlierMessages = state.hasEarlierMessages,
                     messageStartIndex = state.messageStartIndex,
                     earlierStatsPrefix = state.earlierStatsPrefix,
@@ -152,6 +154,8 @@ internal fun AgentHomeScreen(
                     isDrawerOpen = isDrawerOpen,
                     emptyContent = emptyContent,
                     inputPlaceholderOverride = inputPlaceholderOverride,
+                    composerState = state.composerState,
+                    composerCallbacks = state.composerCallbacks,
                     modifier = modifier,
                 )
             }

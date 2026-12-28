@@ -121,6 +121,9 @@ sealed interface AppRoute : NavKey {
     data object LinuxEnvironment : AppRoute
 
     @Serializable
+    data object LocalMagpie : AppRoute
+
+    @Serializable
     data object SharedFolders : AppRoute
 
     @Serializable

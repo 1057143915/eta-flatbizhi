@@ -56,21 +56,21 @@ internal data class AgentRoundBudget(
 
     val effectiveNormalHardStop: Int
         get() = if (preset == Preset.CUSTOM) {
-            customNormalHardStop.coerceIn(MIN_NORMAL_ROUNDS, MAX_NORMAL_ROUNDS)
+            customNormalHardStop.coerceAtLeast(MIN_NORMAL_ROUNDS)
         } else {
             preset.normalHardStop
         }
 
     val effectiveExecutorHardStop: Int
         get() = if (preset == Preset.CUSTOM) {
-            customExecutorHardStop.coerceIn(MIN_EXECUTOR_ROUNDS, MAX_EXECUTOR_ROUNDS)
+            customExecutorHardStop.coerceAtLeast(MIN_EXECUTOR_ROUNDS)
         } else {
             preset.executorHardStop
         }
 
     val effectiveOrchestratorMaxCycles: Int
         get() = if (preset == Preset.CUSTOM) {
-            customOrchestratorMaxCycles.coerceIn(MIN_ORCHESTRATOR_CYCLES, MAX_ORCHESTRATOR_CYCLES)
+            customOrchestratorMaxCycles.coerceAtLeast(MIN_ORCHESTRATOR_CYCLES)
         } else {
             preset.orchestratorMaxCycles
         }
@@ -92,12 +92,9 @@ internal data class AgentRoundBudget(
     )
 
     fun sanitized(): AgentRoundBudget = copy(
-        customNormalHardStop = customNormalHardStop.coerceIn(MIN_NORMAL_ROUNDS, MAX_NORMAL_ROUNDS),
-        customExecutorHardStop = customExecutorHardStop.coerceIn(MIN_EXECUTOR_ROUNDS, MAX_EXECUTOR_ROUNDS),
-        customOrchestratorMaxCycles = customOrchestratorMaxCycles.coerceIn(
-            MIN_ORCHESTRATOR_CYCLES,
-            MAX_ORCHESTRATOR_CYCLES,
-        ),
+        customNormalHardStop = customNormalHardStop.coerceAtLeast(MIN_NORMAL_ROUNDS),
+        customExecutorHardStop = customExecutorHardStop.coerceAtLeast(MIN_EXECUTOR_ROUNDS),
+        customOrchestratorMaxCycles = customOrchestratorMaxCycles.coerceAtLeast(MIN_ORCHESTRATOR_CYCLES),
     )
 
     fun toJson(): String {
@@ -112,11 +109,8 @@ internal data class AgentRoundBudget(
 
     companion object {
         const val MIN_NORMAL_ROUNDS = 6
-        const val MAX_NORMAL_ROUNDS = 120
         const val MIN_EXECUTOR_ROUNDS = 8
-        const val MAX_EXECUTOR_ROUNDS = 150
         const val MIN_ORCHESTRATOR_CYCLES = 1
-        const val MAX_ORCHESTRATOR_CYCLES = 20
 
         val DEFAULT = AgentRoundBudget()
 
@@ -126,8 +120,9 @@ internal data class AgentRoundBudget(
         private const val KEY_ORCHESTRATOR_MAX_CYCLES = "orchestrator_max_cycles"
 
         fun deriveSoftReminderRound(hardStop: Int): Int {
-            val upper = (hardStop - 2).coerceAtLeast(3)
-            return ((hardStop * 65) / 100).coerceIn(3, upper)
+            val safeHardStop = hardStop.toLong()
+            val upper = (safeHardStop - 2L).coerceAtLeast(3L)
+            return ((safeHardStop * 65L) / 100L).coerceIn(3L, upper).toInt()
         }
 
         fun fromJson(raw: String?): AgentRoundBudget {

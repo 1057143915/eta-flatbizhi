@@ -326,9 +326,10 @@ class AgentConsolidatedToolsTest {
             capabilities = AgentToolCapabilities(rootAvailable = true, lsposedAvailable = true),
         )
         val names = full.toolNames()
-        assertEquals(61, names.size)
+        assertEquals(62, names.size)
         assertTrue(
             setOf(
+                "app_functions",
                 "device_info", "device_control",
                 "calendar", "alarm", "note",
                 "personal_search", "personal_activity", "read_credentials",

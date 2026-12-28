@@ -85,6 +85,7 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.Tune
+import io.github.mangi.eta.agent.voice.AssistantControlClient
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -547,6 +548,13 @@ private fun SettingsPageContent(
             ) {
                 powerAssistantTarget = target
                 enhancementHistory.recordCommittedTarget(target)
+                val autoConfigDefault = Prefs.Keys.BOOLEAN_DEFAULTS
+                    .getValue(Prefs.Keys.ASSISTANT_AUTO_CONFIG)
+                AssistantControlClient.syncSelection(
+                    context = context,
+                    target = target,
+                    autoConfig = targetPrefs.getBoolean(Prefs.Keys.ASSISTANT_AUTO_CONFIG, autoConfigDefault),
+                )
                 if (target != PowerAssistantTarget.OEM &&
                     !targetPrefs.getBoolean(Prefs.Keys.ASSISTANT_AUTO_CONFIG, false)
                 ) {
@@ -1207,6 +1215,14 @@ private fun SettingsPageContent(
                                     title = autoSetAssistantTitle,
                                     key = Prefs.Keys.ASSISTANT_AUTO_CONFIG,
                                     icon = Icons.Rounded.Settings,
+                                    onCommitted = { autoConfig ->
+                                        val currentTarget = prefs?.let(Prefs::powerAssistantTarget) ?: powerAssistantTarget
+                                        AssistantControlClient.syncSelection(
+                                            context = context,
+                                            target = currentTarget,
+                                            autoConfig = autoConfig,
+                                        )
+                                    },
                                 )
                             },
                         )
@@ -1540,6 +1556,7 @@ private fun SwitchPref(
     history: EnhancementSettingsHistory = remember(context.applicationContext) {
         EnhancementSettingsHistory(context)
     },
+    onCommitted: ((Boolean) -> Unit)? = null,
 ) {
     val enabled = prefs != null
     val default = Prefs.Keys.BOOLEAN_DEFAULTS[key] ?: true
@@ -1565,6 +1582,7 @@ private fun SwitchPref(
                 if (key in Prefs.Keys.LOCAL_AGENT_KEYS) {
                     Prefs.reconcileAgentPreferences(EtaApp.serviceInstance)
                 }
+                onCommitted?.invoke(value)
             } else {
                 Toast.makeText(
                     context.applicationContext,

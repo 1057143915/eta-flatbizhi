@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -90,12 +89,9 @@ internal fun AgentRoundBudgetDialog(
     val parsedExecutor = executorState.text.toString().trim().toIntOrNull()
     val parsedCycles = cyclesState.text.toString().trim().toIntOrNull()
 
-    val normalValid = parsedNormal != null &&
-        parsedNormal in AgentRoundBudget.MIN_NORMAL_ROUNDS..AgentRoundBudget.MAX_NORMAL_ROUNDS
-    val executorValid = parsedExecutor != null &&
-        parsedExecutor in AgentRoundBudget.MIN_EXECUTOR_ROUNDS..AgentRoundBudget.MAX_EXECUTOR_ROUNDS
-    val cyclesValid = parsedCycles != null &&
-        parsedCycles in AgentRoundBudget.MIN_ORCHESTRATOR_CYCLES..AgentRoundBudget.MAX_ORCHESTRATOR_CYCLES
+    val normalValid = parsedNormal != null && parsedNormal >= AgentRoundBudget.MIN_NORMAL_ROUNDS
+    val executorValid = parsedExecutor != null && parsedExecutor >= AgentRoundBudget.MIN_EXECUTOR_ROUNDS
+    val cyclesValid = parsedCycles != null && parsedCycles >= AgentRoundBudget.MIN_ORCHESTRATOR_CYCLES
     val canConfirm = selectedPreset != AgentRoundBudget.Preset.CUSTOM ||
         (normalValid && executorValid && cyclesValid)
 
@@ -110,7 +106,7 @@ internal fun AgentRoundBudgetDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 480.dp)
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -141,12 +137,10 @@ internal fun AgentRoundBudgetDialog(
                         label = stringResource(
                             R.string.round_budget_field_normal,
                             AgentRoundBudget.MIN_NORMAL_ROUNDS,
-                            AgentRoundBudget.MAX_NORMAL_ROUNDS,
                         ),
                         parsedValue = parsedNormal,
                         valid = normalValid,
                         min = AgentRoundBudget.MIN_NORMAL_ROUNDS,
-                        max = AgentRoundBudget.MAX_NORMAL_ROUNDS,
                         showSoftRemindHint = true,
                     )
                     RoundBudgetNumberField(
@@ -154,12 +148,10 @@ internal fun AgentRoundBudgetDialog(
                         label = stringResource(
                             R.string.round_budget_field_executor,
                             AgentRoundBudget.MIN_EXECUTOR_ROUNDS,
-                            AgentRoundBudget.MAX_EXECUTOR_ROUNDS,
                         ),
                         parsedValue = parsedExecutor,
                         valid = executorValid,
                         min = AgentRoundBudget.MIN_EXECUTOR_ROUNDS,
-                        max = AgentRoundBudget.MAX_EXECUTOR_ROUNDS,
                         showSoftRemindHint = true,
                     )
                     RoundBudgetNumberField(
@@ -167,12 +159,10 @@ internal fun AgentRoundBudgetDialog(
                         label = stringResource(
                             R.string.round_budget_field_cycles,
                             AgentRoundBudget.MIN_ORCHESTRATOR_CYCLES,
-                            AgentRoundBudget.MAX_ORCHESTRATOR_CYCLES,
                         ),
                         parsedValue = parsedCycles,
                         valid = cyclesValid,
                         min = AgentRoundBudget.MIN_ORCHESTRATOR_CYCLES,
-                        max = AgentRoundBudget.MAX_ORCHESTRATOR_CYCLES,
                         showSoftRemindHint = false,
                     )
                 }
@@ -269,7 +259,6 @@ private fun RoundBudgetNumberField(
     parsedValue: Int?,
     valid: Boolean,
     min: Int,
-    max: Int,
     showSoftRemindHint: Boolean,
 ) {
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -282,7 +271,7 @@ private fun RoundBudgetNumberField(
         )
         when {
             !valid -> Text(
-                text = stringResource(R.string.round_budget_error_range, min, max),
+                text = stringResource(R.string.round_budget_error_min, min),
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.error,
                 modifier = Modifier.padding(horizontal = 4.dp),
