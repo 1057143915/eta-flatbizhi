@@ -187,7 +187,6 @@ internal fun ModelProviderListScreen(
     val selectedProviderId by RuntimeConfigRepository.selectedProviderIdFlow().collectAsStateWithLifecycle(initialValue = null)
     val magpieSnapshot by MagpieGatewayHost.snapshot.collectAsStateWithLifecycle()
     var searchQuery by remember { mutableStateOf("") }
-    val context = LocalContext.current
     var magpieSummary by remember { mutableStateOf(MagpieGroupImporter.lastSummary(context)) }
     var magpieSyncing by remember { mutableStateOf(false) }
     var showDisabled by rememberSaveable { mutableStateOf(false) }
