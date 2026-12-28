@@ -12,6 +12,7 @@ import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.skill.SkillContext
 import io.github.mangi.eta.agent.subagent.SubagentStepTracker
 import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
+import io.github.mangi.eta.agent.tasklist.TaskListItemStatus
 import io.github.mangi.eta.agent.tasklist.TaskListSnapshot
 import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
@@ -259,23 +260,39 @@ internal class OrchestratorExecutorRunner(
                         model = modelLabel,
                     )
                 }
-                AgentLoop.StopKind.STEERING_INTERRUPTED -> OrchestratorExecutorReport(
-                    status = OrchestratorExecutorReport.Status.STEERING_INTERRUPTED,
-                    summary = response.content.ifBlank { "检测到用户中途补充指令，执行层已暂停并交回规划层。" },
-                    toolCalls = toolCallsCount,
-                    model = modelLabel,
-                )
+                AgentLoop.StopKind.STEERING_INTERRUPTED -> {
+                    val headline = response.content
+                        .ifBlank { "检测到用户中途补充指令，执行层已暂停并交回规划层。" }
+                    val checkpointSummary = buildCheckpointSummary(
+                        headline = headline,
+                        latestSnapshot = latestTaskSnapshot.get(),
+                        tracker = tracker,
+                    )
+                    OrchestratorExecutorReport(
+                        status = OrchestratorExecutorReport.Status.STEERING_INTERRUPTED,
+                        summary = checkpointSummary,
+                        changedFiles = tracker.modifiedFileHints(),
+                        toolCalls = toolCallsCount,
+                        model = modelLabel,
+                    )
+                }
                 AgentLoop.StopKind.LOOP_GUARD -> {
-                    val sanitizedGuardSummary = response.content
+                    val headline = response.content
                         .replace(
                             "请在下方选择下一步，或在「其他」中直接补充准确路径或纠偏说明。",
-                            "已自动交回规划层，请基于已有进度精简拆分后继续或直接汇总交付。",
+                            "已自动交回规划层，请基于下方断点进度仅派发未完成部分或直接汇总交付。",
                         )
                         .ifBlank { "执行层触发循环守卫，已交回规划层复审。" }
+                    val checkpointSummary = buildCheckpointSummary(
+                        headline = headline,
+                        latestSnapshot = latestTaskSnapshot.get(),
+                        tracker = tracker,
+                    )
                     OrchestratorExecutorReport(
                         status = OrchestratorExecutorReport.Status.GUARD_TRIGGERED,
-                        summary = sanitizedGuardSummary,
-                        blocker = sanitizedGuardSummary.take(400).takeIf { it.isNotBlank() },
+                        summary = checkpointSummary,
+                        changedFiles = tracker.modifiedFileHints(),
+                        blocker = headline.take(400).takeIf { it.isNotBlank() },
                         toolCalls = toolCallsCount,
                         guardReasonCode = meta.guardReasonCode,
                         model = modelLabel,
@@ -296,7 +313,7 @@ internal class OrchestratorExecutorRunner(
                     "done",
                 )
             } else {
-                tracker.markFailed(report.blocker ?: report.summary, response.content)
+                tracker.markFailed(report.blocker ?: report.summary, report.summary)
                 emitTaskListSnapshot(
                     spec.toTerminalTaskListSnapshot(
                         cycleIndex = cycleIndex,
@@ -355,6 +372,42 @@ internal class OrchestratorExecutorRunner(
         }
     }
 
+    private fun buildCheckpointSummary(
+        headline: String,
+        latestSnapshot: TaskListSnapshot?,
+        tracker: SubagentStepTracker,
+    ): String = buildString {
+        appendLine(headline.trim())
+        if (latestSnapshot != null && latestSnapshot.items.isNotEmpty()) {
+            appendLine()
+            appendLine("【任务清单断点】")
+            latestSnapshot.items.forEach { item ->
+                val stateLabel = when (item.status) {
+                    TaskListItemStatus.COMPLETED -> "已完成"
+                    TaskListItemStatus.IN_PROGRESS -> "进行中"
+                    TaskListItemStatus.FAILED -> "已暂停"
+                    TaskListItemStatus.PENDING -> "待办"
+                }
+                append("- [")
+                append(stateLabel)
+                append("] ")
+                append(item.title)
+                val detail = item.detail?.trim()
+                if (!detail.isNullOrBlank()) {
+                    append("：")
+                    append(detail.take(120))
+                }
+                appendLine()
+            }
+        }
+        val digest = tracker.buildProgressDigest()
+        if (digest.isNotBlank()) {
+            appendLine()
+            appendLine("【最近执行轨迹】")
+            appendLine(digest)
+        }
+    }.trim()
+
     private fun errorResult(code: String, message: String): AgentModelClient.ToolResult =
         AgentModelClient.ToolResult(
             content = JSONObject()
@@ -369,8 +422,8 @@ internal class OrchestratorExecutorRunner(
         private const val PROGRESS_THROTTLE_NANOS = 200_000_000L
 
         val DEFAULT_EXECUTOR_GUARD_CONFIG = AgentLoopGuard.Config(
-            softReminderRound = 7,
-            hardStopRound = 14,
+            softReminderRound = 18,
+            hardStopRound = 28,
             softConsecutiveFailures = 2,
             hardConsecutiveFailures = 3,
             hardConsecutiveTimeouts = 2,

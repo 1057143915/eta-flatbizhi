@@ -53,6 +53,7 @@ internal class AgentLoopGuard(
 
     private var consecutiveFailedRounds = 0
     private var consecutiveTimeoutRounds = 0
+    private var nonWorkRounds = 0
     private var softRoundReminded = false
     private var softFailureRemindedForStreak = false
     private val repeatedFailureCounts = mutableMapOf<String, Int>()
@@ -62,6 +63,12 @@ internal class AgentLoopGuard(
         observations: List<ToolObservation>,
     ): GuardDecision {
         if (observations.isEmpty()) return GuardDecision.Continue
+        // 纯进度同步调用（如 update_task_list）不消耗有效工作轮次，也不干扰失败/超时计数。
+        if (observations.all { it.toolName in NON_WORK_TOOLS }) {
+            nonWorkRounds += 1
+            return GuardDecision.Continue
+        }
+        val effectiveRound = (round - nonWorkRounds).coerceAtLeast(1)
 
         val anySucceeded = observations.any { it.ok }
         val allFailed = observations.all { !it.ok }
@@ -123,11 +130,11 @@ internal class AgentLoopGuard(
                 lastFailure = repeated,
             )
         }
-        if (round >= config.hardStopRound) {
+        if (effectiveRound >= config.hardStopRound) {
             return hardStop(
                 reasonCode = REASON_MAX_ROUNDS,
-                round = round,
-                headline = "已连续执行 $round 轮工具调用，达到单轮安全上限",
+                round = effectiveRound,
+                headline = "已连续执行 $effectiveRound 轮工具调用，达到单轮安全上限",
                 lastFailure = lastFailure,
             )
         }
@@ -140,11 +147,11 @@ internal class AgentLoopGuard(
                 reminderText = "\n\n[Runtime 提醒] 工具已连续失败 $consecutiveFailedRounds 轮。请先停下来反思根因，换用不同方法或调用 ask_user_question 向用户确认路径/前提，不要重复失败操作。",
             )
         }
-        if (round == config.softReminderRound && !softRoundReminded) {
+        if (effectiveRound == config.softReminderRound && !softRoundReminded) {
             softRoundReminded = true
             return GuardDecision.SoftRemind(
                 reasonCode = REASON_SOFT_MAX_ROUNDS,
-                reminderText = "\n\n[Runtime 提醒] 本次任务已连续执行 $round 轮工具调用。请评估是否已有足够信息可以收敛作答，或先用 1 句人话同步进展。",
+                reminderText = "\n\n[Runtime 提醒] 本次任务已连续执行 $effectiveRound 轮工具调用。请评估是否已有足够信息可以收敛作答，或先用 1 句人话同步进展。",
             )
         }
 
@@ -176,7 +183,7 @@ internal class AgentLoopGuard(
                     multiSelect = false,
                     options = listOf(
                         UserQuestionOption(
-                            label = "继续执行（再给 10 轮）",
+                            label = "继续执行（新一轮最多 ${config.hardStopRound} 轮）",
                             description = "沿用当前进度与上下文继续排查处理",
                             recommended = true,
                         ),
@@ -207,6 +214,7 @@ internal class AgentLoopGuard(
         const val REASON_SOFT_CONSECUTIVE_FAILURES = "SOFT_CONSECUTIVE_FAILURES"
         const val REASON_SOFT_MAX_ROUNDS = "SOFT_MAX_ROUNDS"
 
+        private val NON_WORK_TOOLS = setOf("update_task_list")
         private val WHITESPACE_REGEX = Regex("\\s+")
         private const val MAX_SIGNATURE_CHARS = 256
         private const val MAX_ERROR_SUMMARY_CHARS = 120

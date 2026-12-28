@@ -29,6 +29,7 @@ import io.github.mangi.eta.ui.app.LocalPlatformDensity
 import kotlin.math.roundToInt
 
 private val WideScreenMinWidth = 600.dp
+internal val DockedConversationPaneMinWidth = 840.dp
 private val MaxPageContentWidth = 800.dp
 private const val FLOATING_BOTTOM_CORNER_LIFT_RATIO = 0.42f
 private val FloatingBottomMinTotalPadding = 12.dp
@@ -43,6 +44,13 @@ fun rememberIsWideScreen(): Boolean {
 
 internal fun isWideScreen(containerWidthPx: Int, density: androidx.compose.ui.unit.Density): Boolean =
     with(density) { containerWidthPx.toDp() >= WideScreenMinWidth }
+
+@Composable
+fun rememberWindowWidthDp(): Dp {
+    val containerSize = LocalWindowInfo.current.containerSize
+    val density = LocalPlatformDensity.current ?: LocalDensity.current
+    return with(density) { containerSize.width.toDp() }
+}
 
 /**
  * 列表本身保持全宽，只把内容限制在居中的最大宽度内，避免宽屏两侧形成滚动死区。

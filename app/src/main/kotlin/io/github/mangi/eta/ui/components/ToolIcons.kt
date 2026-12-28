@@ -59,6 +59,7 @@ import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.WebAsset
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -80,6 +81,7 @@ internal fun iconForTool(toolId: String): ImageVector = when (toolId) {
     "get_current_context" -> Icons.Rounded.Smartphone
     "open_app", "launch_app" -> Icons.Rounded.Apps
     "open_uri" -> Icons.AutoMirrored.Rounded.OpenInNew
+    "app_functions" -> Icons.Rounded.Widgets
     "browser_use", "网页浏览", "網頁瀏覽", "Web browsing", "Browse web" -> Icons.Rounded.Language
     "web_search", "web_search_call", "网页搜索", "網頁搜尋", "Web search" -> Icons.Rounded.TravelExplore
     "image_search", "搜图", "搜尋圖片", "Image search" -> Icons.Rounded.Image

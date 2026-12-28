@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.browser.BrowserSessionSnapshot
+import io.github.mangi.eta.agent.browser.BrowserViewportMode
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import top.yukonga.miuix.kmp.basic.DropdownItem
@@ -167,7 +168,11 @@ internal fun BrowserAddressBar(
             items = listOf(
                 DropdownItem(
                     text = stringResource(
-                        if (snapshot.isDesktopMode) R.string.browser_switch_mobile_site else R.string.browser_switch_desktop_site,
+                        if (snapshot.viewportMode == BrowserViewportMode.DESKTOP) {
+                            R.string.browser_switch_mobile_site
+                        } else {
+                            R.string.browser_switch_desktop_site
+                        },
                     ),
                     enabled = !actionPending,
                     onClick = onToggleDesktopMode,

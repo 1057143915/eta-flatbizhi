@@ -48,6 +48,7 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.BugReport
@@ -84,6 +85,7 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.Tune
+import io.github.mangi.eta.agent.voice.AssistantControlClient
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -131,6 +133,9 @@ import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.data.update.AppLatestRelease
 import io.github.mangi.eta.data.update.AppUpdateChecker
 import io.github.mangi.eta.data.update.AppUpdateManager
+import io.github.mangi.eta.ui.components.AgentRoundBudgetDialog
+import io.github.mangi.eta.ui.components.AppUpdateDialog
+import io.github.mangi.eta.ui.components.formatRoundBudgetSummary
 import io.github.mangi.eta.data.update.EtaFlatLinks
 import io.github.mangi.eta.data.update.ManualUpdateCheckResult
 import io.github.mangi.eta.ui.state.EnhancementSettingsHistory
@@ -407,6 +412,10 @@ private fun SettingsPageContent(
     var savedDefaultEffort by remember(agentPrefs) {
         mutableStateOf(Prefs.defaultReasoningEffort(agentPrefs))
     }
+    var roundBudget by remember(agentPrefs) {
+        mutableStateOf(Prefs.roundBudget(agentPrefs))
+    }
+    var showRoundBudgetDialog by remember { mutableStateOf(false) }
     DisposableEffect(agentPrefs) {
         val targetPrefs = agentPrefs ?: return@DisposableEffect onDispose {}
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { changedPrefs, key ->
@@ -416,6 +425,9 @@ private fun SettingsPageContent(
                 }
                 Prefs.Keys.AGENT_DEFAULT_REASONING_EFFORT -> {
                     savedDefaultEffort = Prefs.defaultReasoningEffort(changedPrefs)
+                }
+                Prefs.Keys.AGENT_ROUND_BUDGET_JSON -> {
+                    roundBudget = Prefs.roundBudget(changedPrefs)
                 }
             }
         }
@@ -446,6 +458,8 @@ private fun SettingsPageContent(
     val defaultEffortTitle = stringResource(R.string.settings_default_reasoning_effort)
     val defaultEffortUnsupported = stringResource(R.string.conversation_title_settings_reasoning_unsupported)
     val defaultEffortEnabled = agentPrefs != null && defaultThinkingEnabled && effortOptions.size > 1
+    val roundBudgetTitle = stringResource(R.string.round_budget_title)
+    val roundBudgetSummary = formatRoundBudgetSummary(roundBudget)
     var powerAssistantTarget by remember(prefs) {
         mutableStateOf(prefs?.let(Prefs::powerAssistantTarget) ?: enhancementHistory.powerTarget())
     }
@@ -534,6 +548,13 @@ private fun SettingsPageContent(
             ) {
                 powerAssistantTarget = target
                 enhancementHistory.recordCommittedTarget(target)
+                val autoConfigDefault = Prefs.Keys.BOOLEAN_DEFAULTS
+                    .getValue(Prefs.Keys.ASSISTANT_AUTO_CONFIG)
+                AssistantControlClient.syncSelection(
+                    context = context,
+                    target = target,
+                    autoConfig = targetPrefs.getBoolean(Prefs.Keys.ASSISTANT_AUTO_CONFIG, autoConfigDefault),
+                )
                 if (target != PowerAssistantTarget.OEM &&
                     !targetPrefs.getBoolean(Prefs.Keys.ASSISTANT_AUTO_CONFIG, false)
                 ) {
@@ -593,83 +614,37 @@ private fun SettingsPageContent(
     val updateOverlay: @Composable () -> Unit = {
         val overlayBackdrop = currentGlassOverlayBackdrop()
         val activeUpdate = availableUpdate ?: retainedUpdate
-        GlassDialog(
+        AppUpdateDialog(
             show = availableUpdate != null,
+            release = activeUpdate,
+            currentVersionName = appVersionName,
+            isStartupPrompt = false,
             backdrop = overlayBackdrop,
-            title = stringResource(R.string.ui_update_available_title),
-            summary = activeUpdate?.let { update ->
-                val baseMsg = stringResource(R.string.ui_update_available_message, update.version, appVersionName)
-                if (update.changelog.isNotBlank()) "$baseMsg\n\n${update.changelog}" else baseMsg
-            },
-            onDismissRequest = { availableUpdate = null },
+            onDismiss = { availableUpdate = null },
             onDismissFinished = { if (availableUpdate == null) retainedUpdate = null },
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                TextButton(
-                    text = stringResource(R.string.about_update_quark),
-                    onClick = {
-                        val target = activeUpdate ?: return@TextButton
-                        availableUpdate = null
-                        if (target.quarkPasscode.isNotBlank()) {
-                            copyToClipboard(
-                                "Quark Passcode",
-                                target.quarkPasscode,
-                                context.getString(R.string.about_update_passcode_copied, target.quarkPasscode),
-                            )
-                        }
-                        openUrl(target.quarkUrl)
-                    },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                val baiduCode = activeUpdate?.baiduPasscode?.takeIf { it.isNotBlank() }
-                TextButton(
-                    text = if (baiduCode != null) {
-                        stringResource(R.string.about_update_baidu_passcode, baiduCode)
-                    } else {
-                        stringResource(R.string.about_update_baidu)
-                    },
-                    onClick = {
-                        val target = activeUpdate ?: return@TextButton
-                        availableUpdate = null
-                        if (target.baiduPasscode.isNotBlank()) {
-                            copyToClipboard(
-                                "Baidu Passcode",
-                                target.baiduPasscode,
-                                context.getString(R.string.about_update_passcode_copied, target.baiduPasscode),
-                            )
-                        }
-                        openUrl(target.baiduUrl)
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TextButton(
-                        text = stringResource(R.string.about_update_github_fallback),
-                        onClick = {
-                            val target = activeUpdate ?: return@TextButton
-                            availableUpdate = null
-                            openUrl(target.url)
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        text = stringResource(R.string.about_update_dismiss_version),
-                        onClick = {
-                            activeUpdate?.let(AppUpdateManager::dismissUpdate)
-                            availableUpdate = null
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
+            onIgnoreVersion = AppUpdateManager::dismissUpdate,
+            onOpenUrl = openUrl,
+            onCopyPasscode = copyToClipboard,
+        )
+
+        AgentRoundBudgetDialog(
+            show = showRoundBudgetDialog,
+            currentBudget = roundBudget,
+            backdrop = overlayBackdrop,
+            onDismiss = { showRoundBudgetDialog = false },
+            onSave = { updated ->
+                if (Prefs.setRoundBudget(updated, EtaApp.serviceInstance)) {
+                    roundBudget = updated
+                    showRoundBudgetDialog = false
+                } else {
+                    Toast.makeText(
+                        context.applicationContext,
+                        context.getString(R.string.settings_write_failed),
+                        Toast.LENGTH_SHORT,
+                    ).show()
                 }
-            }
-        }
+            },
+        )
 
         GlassDialog(
             show = showFeedbackDialog,
@@ -973,6 +948,17 @@ private fun SettingsPageContent(
                             )
                         }
                     },
+                    SettingsRowSpec(
+                        listOf(roundBudgetTitle, roundBudgetSummary, "轮数", "预算", "上限", "编排", "循环", "rounds", "budget", "limit"),
+                    ) {
+                        ArrowPreference(
+                            title = roundBudgetTitle,
+                            summary = roundBudgetSummary,
+                            enabled = agentPrefs != null,
+                            startAction = { SettingsIcon(Icons.Rounded.Autorenew, enabled = agentPrefs != null) },
+                            onClick = { showRoundBudgetDialog = true },
+                        )
+                    },
                 ),
             ),
         )
@@ -1229,6 +1215,14 @@ private fun SettingsPageContent(
                                     title = autoSetAssistantTitle,
                                     key = Prefs.Keys.ASSISTANT_AUTO_CONFIG,
                                     icon = Icons.Rounded.Settings,
+                                    onCommitted = { autoConfig ->
+                                        val currentTarget = prefs?.let(Prefs::powerAssistantTarget) ?: powerAssistantTarget
+                                        AssistantControlClient.syncSelection(
+                                            context = context,
+                                            target = currentTarget,
+                                            autoConfig = autoConfig,
+                                        )
+                                    },
                                 )
                             },
                         )
@@ -1562,6 +1556,7 @@ private fun SwitchPref(
     history: EnhancementSettingsHistory = remember(context.applicationContext) {
         EnhancementSettingsHistory(context)
     },
+    onCommitted: ((Boolean) -> Unit)? = null,
 ) {
     val enabled = prefs != null
     val default = Prefs.Keys.BOOLEAN_DEFAULTS[key] ?: true
@@ -1587,6 +1582,7 @@ private fun SwitchPref(
                 if (key in Prefs.Keys.LOCAL_AGENT_KEYS) {
                     Prefs.reconcileAgentPreferences(EtaApp.serviceInstance)
                 }
+                onCommitted?.invoke(value)
             } else {
                 Toast.makeText(
                     context.applicationContext,

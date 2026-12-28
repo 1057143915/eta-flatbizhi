@@ -62,6 +62,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -79,6 +80,8 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.magpie.MagpieGatewayHost
+import io.github.mangi.eta.agent.magpie.MagpieRunState
 import io.github.mangi.eta.data.model.ProviderSetting
 import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.provider.MagpieGroupImporter
@@ -176,11 +179,13 @@ internal fun ModelProviderListScreen(
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val listState = rememberLazyListState()
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val providers by ProviderRepository.providersFlow().collectAsStateWithLifecycle(initialValue = emptyList())
     val selectedProviderId by RuntimeConfigRepository.selectedProviderIdFlow().collectAsStateWithLifecycle(initialValue = null)
+    val magpieSnapshot by MagpieGatewayHost.snapshot.collectAsStateWithLifecycle()
     var searchQuery by remember { mutableStateOf("") }
     val context = LocalContext.current
     var magpieSummary by remember { mutableStateOf(MagpieGroupImporter.lastSummary(context)) }
@@ -206,6 +211,7 @@ internal fun ModelProviderListScreen(
 
     LaunchedEffect(Unit) {
         RuntimeConfigRepository.ensureDefaults(EtaApp.serviceInstance)
+        MagpieGatewayHost.refresh(context)
     }
     LaunchedEffect(reordering) {
         if (reordering) {
@@ -453,6 +459,35 @@ internal fun ModelProviderListScreen(
                                 }
                             },
                             onClick = { onNavigate(AppRoute.CommunityCatalog) },
+                        )
+                        val magpieShortcutSummary = when {
+                            magpieSnapshot.runState == MagpieRunState.RUNNING_MANAGED ||
+                                magpieSnapshot.runState == MagpieRunState.RUNNING_EXTERNAL ->
+                                stringResource(R.string.magpie_provider_shortcut_summary_running)
+                            magpieSnapshot.installed ->
+                                stringResource(R.string.magpie_provider_shortcut_summary_stopped)
+                            else ->
+                                stringResource(R.string.magpie_provider_shortcut_summary_idle)
+                        }
+                        ArrowPreference(
+                            title = stringResource(R.string.magpie_provider_shortcut_title),
+                            summary = magpieShortcutSummary,
+                            startAction = {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(end = 8.dp)
+                                        .size(24.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_magpie),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(22.dp),
+                                        tint = MiuixTheme.colorScheme.primary,
+                                    )
+                                }
+                            },
+                            onClick = { onNavigate(AppRoute.LocalMagpie) },
                         )
                     }
                 }

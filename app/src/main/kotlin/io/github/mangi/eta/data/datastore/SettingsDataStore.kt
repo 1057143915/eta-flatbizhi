@@ -45,6 +45,7 @@ internal object SettingsDataStore {
     private val SUBAGENT_SETTINGS = stringPreferencesKey("subagent_settings_v1")
     private val CONVERSATION_TITLE_SETTINGS = stringPreferencesKey("conversation_title_settings_v1")
     private val ASSISTANT_OVERLAY_SETTINGS = stringPreferencesKey("assistant_overlay_settings_v1")
+    private val MAGPIE_AUTO_START = booleanPreferencesKey("magpie_auto_start")
     private val speechJson = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -365,6 +366,22 @@ internal object SettingsDataStore {
     suspend fun setLinuxDistribution(value: String?) {
         ensureInitialized()
         dataStore.edit { preferences -> preferences.putOrRemove(LINUX_DISTRIBUTION, value) }
+    }
+
+    fun magpieAutoStartFlow(): Flow<Boolean> {
+        ensureInitialized()
+        return dataStore.data
+            .catch { cause ->
+                if (cause is IOException) emit(emptyPreferences()) else throw cause
+            }
+            .map { prefs -> prefs[MAGPIE_AUTO_START] ?: false }
+    }
+
+    suspend fun magpieAutoStart(): Boolean = magpieAutoStartFlow().first()
+
+    suspend fun setMagpieAutoStart(enabled: Boolean) {
+        ensureInitialized()
+        dataStore.edit { prefs -> prefs[MAGPIE_AUTO_START] = enabled }
     }
 
     suspend fun setAppearanceSettings(settings: AppearanceSettings) {

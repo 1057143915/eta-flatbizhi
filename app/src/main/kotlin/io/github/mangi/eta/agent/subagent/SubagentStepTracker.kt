@@ -236,6 +236,69 @@ internal class SubagentStepTracker(
         totalToolSteps
     }
 
+    /**
+     * 汇总最近的工具执行轨迹，供双阶段编排暂停/撞上限回交时作为规划层断点续接依据。
+     */
+    fun buildProgressDigest(maxToolEntries: Int = 12): String = synchronized(lock) {
+        val toolSteps = steps
+            .filter {
+                it.kind == SubagentStepSnapshot.KIND_TOOL &&
+                    it.toolName != "update_task_list" &&
+                    it.toolName != "report_to_planner"
+            }
+            .takeLast(maxToolEntries.coerceAtLeast(1))
+        if (toolSteps.isEmpty()) return ""
+        buildString {
+            toolSteps.forEach { step ->
+                val mark = when (step.status) {
+                    SubagentStepSnapshot.STATUS_SUCCESS -> "✅"
+                    SubagentStepSnapshot.STATUS_FAILED -> "❌"
+                    else -> "⏳"
+                }
+                val summaryDetail = step.detail
+                    .lineSequence()
+                    .map(String::trim)
+                    .firstOrNull { it.isNotEmpty() }
+                    ?.take(80)
+                append("- ")
+                append(mark)
+                append(' ')
+                append(step.title.ifBlank { step.toolName })
+                if (!summaryDetail.isNullOrBlank() && summaryDetail != step.title) {
+                    append("（")
+                    append(summaryDetail)
+                    append("）")
+                }
+                appendLine()
+            }
+        }.trim()
+    }
+
+    /**
+     * 提取已成功执行的文件修改类步骤线索，辅助填充断点战报的 changedFiles。
+     */
+    fun modifiedFileHints(maxEntries: Int = 10): List<String> = synchronized(lock) {
+        val fileTools = setOf("write_file", "edit_file", "delete_file", "apply_patch")
+        val seen = linkedSetOf<String>()
+        for (step in steps) {
+            if (step.kind != SubagentStepSnapshot.KIND_TOOL ||
+                step.status != SubagentStepSnapshot.STATUS_SUCCESS ||
+                step.toolName !in fileTools
+            ) continue
+            val candidate = step.detail
+                .lineSequence()
+                .map(String::trim)
+                .firstOrNull { it.isNotEmpty() }
+                ?.take(120)
+                ?: step.title.trim().take(120)
+            if (candidate.isNotEmpty()) {
+                seen += candidate
+                if (seen.size >= maxEntries) break
+            }
+        }
+        seen.toList()
+    }
+
     fun snapshot(): SubagentActivitySnapshot = synchronized(lock) {
         val liveOutput = if (finalOutput.isNotBlank()) {
             finalOutput

@@ -1,11 +1,11 @@
 {
-  "version": "4.7.0",
-  "versionCode": 2026122001,
-  "publishedAt": "2026-12-20",
-  "changelog": "1. 【自研】双阶段编排器：+ 菜单一键开启规划-执行分离（规划只读锁 + 隔离执行 + 底部实时进度条 + 插话与守卫自动回交）\n2. 【自研】工具档位与效率重构：新增全能/开发/纯聊三档，加入循环守卫、只读批量并发、单次合并读文件、终端语义标题，并修复 Linux 终端路由报错\n3. 【自研】手机原生语音识别与播报：免 API Key 直接使用系统 ASR/TTS 引擎，支持语速/音调调节与一键跳转系统语音设置\n4. 【适配】基础兼容 Android 13（minSdk=33）：全仓 API 34 调用补齐降级守卫，app_inspect 在 Android 13 自动回落 dumpsys view_tree\n5. 【修复】修复软键盘弹出时深度思考菜单被遮挡及点击闪退收起键盘问题，清理 + 按钮多余蓝点（EtaDatabase 维持 v35 无损覆盖升级）",
+  "version": "4.8.0",
+  "versionCode": 2026122801,
+  "publishedAt": "2026-12-28",
+  "changelog": "【同步上游】Browser Use 2.0 引擎与实时灵动舞台/平板伴随分屏、本机 Magpie 网关、输入栏 / 与 @ 补全、Android AppFunctions、Hook 实时通道、悬浮助手与图片查看器增强、原地重试行、30fps 步进时钟及多项底层修复\n【新增】本机 Magpie 网关支持打开 Eta 时自动启动可选开关；解除执行轮数预算自定义最大值上限（保留三条真死循环熔断）\n【优化】工作过程时间线升级为统一细线图标（思考节点换用几何沙漏）；浏览器舞台与补全浮层适配极简扁平外观与自定义壁纸\n【修复】修复平板横屏下执行轮数预算弹窗底部按钮被裁切的问题；修复原生闪退崩溃日志显示二进制乱码的问题，改为输出可读信号与崩溃线程堆栈（EtaDatabase 维持 v35 无损覆盖升级）",
   "quarkUrl": "https://pan.quark.cn/s/402523643d68",
   "quarkPasscode": "",
   "baiduUrl": "https://pan.baidu.com/s/1zrte_j3EfO3IE7GxD2kMuQ?pwd=af50",
   "baiduPasscode": "af50",
-  "homepage": "https://github.com/ZhengNan-dev/eta-flat/blob/feat/chat-flat-rich-ui/CHANGELOG.md"
+  "homepage": "https://github.com/ZhengNan-dev/eta-flat/blob/release-meta/CHANGELOG.md"
 }

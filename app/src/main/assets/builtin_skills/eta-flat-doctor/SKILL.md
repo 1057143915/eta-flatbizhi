@@ -11,10 +11,10 @@ description: "Eta Flat 与 Flat Purge 官方自助诊断与疑难杂症排障专
 
 1. **先查后答，拒绝盲猜**：
    - 先结合用户发来的本地诊断信息、`references/troubleshooting-matrix.md` 排障矩阵，以及（在用户设备联网且你需要确认最新版本已知问题时）尝试拉取云端实时已知问题表 `docs/known-issues.md`（优先按国内加速镜像顺序访问，全部失败再回退本地矩阵）：
-     1. `https://gh-proxy.com/https://raw.githubusercontent.com/ZhengNan-dev/eta-flat/feat/chat-flat-rich-ui/docs/known-issues.md`
-     2. `https://ghfast.top/https://raw.githubusercontent.com/ZhengNan-dev/eta-flat/feat/chat-flat-rich-ui/docs/known-issues.md`
-     3. `https://ghproxy.net/https://raw.githubusercontent.com/ZhengNan-dev/eta-flat/feat/chat-flat-rich-ui/docs/known-issues.md`
-     4. `https://raw.githubusercontent.com/ZhengNan-dev/eta-flat/feat/chat-flat-rich-ui/docs/known-issues.md`
+     1. `https://gh-proxy.com/https://raw.githubusercontent.com/ZhengNan-dev/eta-flat/release-meta/docs/known-issues.md`
+     2. `https://ghfast.top/https://raw.githubusercontent.com/ZhengNan-dev/eta-flat/release-meta/docs/known-issues.md`
+     3. `https://ghproxy.net/https://raw.githubusercontent.com/ZhengNan-dev/eta-flat/release-meta/docs/known-issues.md`
+     4. `https://raw.githubusercontent.com/ZhengNan-dev/eta-flat/release-meta/docs/known-issues.md`
    - 本地可随时读取同目录下的 `references/troubleshooting-matrix.md` 获取离线 Top 问题排查步骤。
 2. **如果包含 Flat Purge 线索**（例如用户粘贴了 `$flat-purge-doctor`、LSPosed、`messages.txt`、`hooked` 状态等）：
    - 同时检查 `flat-purge-doctor` skill（如果本机已由模块部署）或直接依据矩阵给出精确修复步骤。

@@ -84,6 +84,18 @@ class AgentLoopGuardTest {
         val roundGuard = AgentLoopGuard(AgentLoopGuard.Config(hardStopRound = 18))
         val roundStop = roundGuard.onToolBatchCompleted(18, listOf(obs("read_file", "{\"path\":\"ok\"}", true))) as AgentLoopGuard.GuardDecision.HardStop
         assertEquals(AgentLoopGuard.REASON_MAX_ROUNDS, roundStop.reasonCode)
+
+        // 纯 update_task_list 轮次不消耗有效轮次计数
+        val taskGuard = AgentLoopGuard(AgentLoopGuard.Config(softReminderRound = 3, hardStopRound = 5))
+        assertTrue(taskGuard.onToolBatchCompleted(1, listOf(obs("update_task_list", "{\"v\":1}", true))) is AgentLoopGuard.GuardDecision.Continue)
+        assertTrue(taskGuard.onToolBatchCompleted(2, listOf(obs("terminal", "{\"cmd\":\"1\"}", true))) is AgentLoopGuard.GuardDecision.Continue)
+        assertTrue(taskGuard.onToolBatchCompleted(3, listOf(obs("update_task_list", "{\"v\":2}", true))) is AgentLoopGuard.GuardDecision.Continue)
+        assertTrue(taskGuard.onToolBatchCompleted(4, listOf(obs("terminal", "{\"cmd\":\"2\"}", true))) is AgentLoopGuard.GuardDecision.Continue)
+        val softAfterSkip = taskGuard.onToolBatchCompleted(5, listOf(obs("terminal", "{\"cmd\":\"3\"}", true))) as AgentLoopGuard.GuardDecision.SoftRemind
+        assertEquals(AgentLoopGuard.REASON_SOFT_MAX_ROUNDS, softAfterSkip.reasonCode)
+        assertTrue(taskGuard.onToolBatchCompleted(6, listOf(obs("terminal", "{\"cmd\":\"4\"}", true))) is AgentLoopGuard.GuardDecision.Continue)
+        val hardAfterSkip = taskGuard.onToolBatchCompleted(7, listOf(obs("terminal", "{\"cmd\":\"5\"}", true))) as AgentLoopGuard.GuardDecision.HardStop
+        assertEquals(AgentLoopGuard.REASON_MAX_ROUNDS, hardAfterSkip.reasonCode)
     }
 
     @Test

@@ -48,6 +48,7 @@ internal class AgentTraceFormatter {
             "image_search" -> AppStrings.get(R.string.trace_arg_image_search, "搜索图片")
             "fetch_url" -> summarizeFetchArguments(toolCall.argumentsJson)
             "open_uri" -> summarizeOpenUriArguments(toolCall.argumentsJson)
+            "app_functions" -> summarizeAppFunctionsArguments(toolCall.argumentsJson)
             in AgentTerminalToolCatalog.names -> summarizeTerminalArguments(toolCall.name, toolCall.argumentsJson)
             "run_command" -> AppStrings.get(R.string.trace_arg_run_command_android, "执行命令 · Android")
             "write_file" -> summarizeTextLength(
@@ -130,7 +131,7 @@ internal class AgentTraceFormatter {
             AgentSubagentToolCatalog.TOOL_NAME -> summarizeSubagentArguments(toolCall.argumentsJson)
             AgentSubagentToolCatalog.PROFILE_TOOL_NAME -> summarizeSubagentProfileArguments(toolCall.argumentsJson)
             AgentConversationToolCatalog.READ_HISTORY ->
-                AppStrings.get(R.string.trace_arg_read_history, "读取当前会话历史")
+                AppStrings.get(R.string.trace_arg_read_history, "读取会话历史")
             "memory_get", "character_memory_get", "memory_write", "character_memory_write" ->
                 AgentPersonalResultFormatter.summarizeArguments(toolCall.name, toolCall.argumentsJson)
                     ?: AppStrings.get(R.string.trace_arg_memory_fallback, "记忆")
@@ -454,6 +455,7 @@ internal class AgentTraceFormatter {
             toolName
         }
         if (effectiveName == "web_search" || effectiveName == "fetch_url") return summarizeWebResult(effectiveName, json)
+        if (effectiveName == "app_functions") return summarizeAppFunctionsResult(json)
         // 终端 exit_code != 0 时 ok=false 但没有 code 字段，必须走专用分支保留退出码与输出
         if (effectiveName in AgentTerminalToolCatalog.names || effectiveName == "run_command") {
             return summarizeTerminalResult(effectiveName, json)
@@ -927,9 +929,6 @@ internal class AgentTraceFormatter {
                 }
                 isEmpty() -> add(AppStrings.get(R.string.trace_res_done, "完成"))
             }
-            if (json.optBoolean("truncated") || json.optBoolean("has_more")) {
-                add(AppStrings.get(R.string.trace_res_has_more, "还有更多"))
-            }
             if (json.optBoolean("partial") || json.optBoolean("scan_limited")) {
                 add(AppStrings.get(R.string.trace_res_partial_scope, "采集范围有限"))
             }
@@ -962,6 +961,65 @@ internal class AgentTraceFormatter {
             joined
         }
         return "$header · $namesText"
+    }
+
+    /** AppFunctions 轨迹摘要只保留动作、包名、短函数名与计数，不暴露原始参数、返回值或第三方异常正文。 */
+    private fun summarizeAppFunctionsArguments(argumentsJson: String): String {
+        val json = runCatching { JSONObject(argumentsJson) }.getOrNull()
+        val action = json?.optString("action")?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val pkg = json?.optString("package_name")?.let(::sanitizeSummaryValue).orEmpty()
+        val shortFn = json?.optString("function_id")
+            ?.substringAfterLast('#')
+            ?.substringAfterLast('/')
+            ?.substringAfterLast('.')
+            ?.let(::sanitizeSummaryValue)
+            .orEmpty()
+        return when (action) {
+            "execute" -> {
+                val base = AppStrings.get(R.string.trace_arg_app_functions_execute, "调用 AppFunction")
+                val target = listOf(pkg, shortFn).filter(String::isNotBlank).joinToString("#")
+                if (target.isNotEmpty()) "$base · $target" else base
+            }
+            "list" -> {
+                val base = AppStrings.get(R.string.trace_arg_app_functions_list, "发现 AppFunctions")
+                if (pkg.isNotEmpty()) "$base · $pkg" else base
+            }
+            else -> AppStrings.get(R.string.tool_app_functions, "AppFunctions")
+        }
+    }
+
+    private fun summarizeAppFunctionsResult(json: JSONObject?): String {
+        val done = AppStrings.get(R.string.trace_res_done, "完成")
+        if (json == null) return done
+        if (!json.optBoolean("ok", true)) {
+            val code = json.optString("code").takeIf { it.matches(Regex("[A-Z][A-Z0-9_]{0,79}")) }
+            val failed = AppStrings.get(R.string.trace_res_failed, "失败")
+            return listOfNotNull(failed, code?.let { "code=$it" }).joinToString(" · ")
+        }
+        val action = json.optString("action")
+        if (action == "list") {
+            val returned = json.optInt("returned", -1)
+            return when {
+                returned == 0 -> AppStrings.get(R.string.trace_res_no_results, "未找到相关结果")
+                returned > 0 -> AppStrings.quantity(
+                    R.plurals.trace_res_app_functions_found,
+                    returned,
+                    "已发现 %1\$d 个 AppFunction",
+                    "已发现 %1\$d 个 AppFunction",
+                    returned,
+                )
+                else -> done
+            }
+        }
+        if (action == "execute") {
+            val shortFn = json.optString("function_id")
+                .substringAfterLast('#')
+                .substringAfterLast('/')
+                .substringAfterLast('.')
+                .let(::sanitizeSummaryValue)
+            return if (shortFn.isNotBlank()) "$done · $shortFn" else done
+        }
+        return done
     }
 
     private fun summarizeLaunchAppResult(json: JSONObject): String {
@@ -1139,35 +1197,53 @@ internal class AgentTraceFormatter {
 
     private fun String.browserActionLabel(): String = when (this) {
         "navigate" -> AppStrings.get(R.string.trace_browser_act_navigate, "打开网页")
+        "snapshot" -> AppStrings.get(R.string.trace_browser_act_snapshot, "扫描页面元素")
         "get_readable" -> AppStrings.get(R.string.trace_browser_act_get_readable, "提取正文")
         "get_text" -> AppStrings.get(R.string.trace_browser_act_get_text, "读取文本")
         "find_elements" -> AppStrings.get(R.string.trace_browser_act_find_elements, "查找元素")
         "click" -> AppStrings.get(R.string.trace_browser_act_click, "点击网页")
+        "fill" -> AppStrings.get(R.string.trace_browser_act_fill, "填写表单")
         "type" -> AppStrings.get(R.string.trace_browser_act_type, "输入内容")
+        "select_option" -> AppStrings.get(R.string.trace_browser_act_select_option, "选择下拉项")
+        "set_checked" -> AppStrings.get(R.string.trace_browser_act_set_checked, "切换勾选项")
+        "press_key" -> AppStrings.get(R.string.trace_browser_act_press_key, "发送按键")
         "scroll" -> AppStrings.get(R.string.trace_browser_act_scroll, "滚动网页")
+        "swipe" -> AppStrings.get(R.string.trace_browser_act_swipe, "滑动网页")
         "screenshot" -> AppStrings.get(R.string.trace_browser_act_screenshot, "网页截图")
         "get_page_info" -> AppStrings.get(R.string.trace_browser_act_get_page_info, "查看网页信息")
         "go_back" -> AppStrings.get(R.string.trace_browser_act_go_back, "网页后退")
         "go_forward" -> AppStrings.get(R.string.trace_browser_act_go_forward, "网页前进")
         "reload" -> AppStrings.get(R.string.trace_browser_act_reload, "刷新网页")
+        "wait_for" -> AppStrings.get(R.string.trace_browser_act_wait_for, "等待页面就绪")
         "wait_for_selector" -> AppStrings.get(R.string.trace_browser_act_wait_for_selector, "等待网页元素")
+        "handle_dialog" -> AppStrings.get(R.string.trace_browser_act_handle_dialog, "处理网页弹窗")
+        "set_viewport_mode" -> AppStrings.get(R.string.trace_browser_act_set_viewport_mode, "切换浏览视口")
         else -> AppStrings.get(R.string.trace_arg_browser_action, "浏览器操作")
     }
 
     private fun String.browserSuccessLabel(): String = when (this) {
         "navigate" -> AppStrings.get(R.string.trace_browser_res_navigate, "已打开")
+        "snapshot" -> AppStrings.get(R.string.trace_browser_res_snapshot, "已扫描页面")
         "get_readable" -> AppStrings.get(R.string.trace_browser_res_get_readable, "已提取正文")
         "get_text" -> AppStrings.get(R.string.trace_browser_res_get_text, "已读取文本")
         "find_elements" -> AppStrings.get(R.string.trace_browser_res_find_elements, "已找到元素")
         "click" -> AppStrings.get(R.string.trace_browser_res_click, "已点击网页")
+        "fill" -> AppStrings.get(R.string.trace_browser_res_fill, "已填写表单")
         "type" -> AppStrings.get(R.string.trace_browser_res_type, "已输入内容")
+        "select_option" -> AppStrings.get(R.string.trace_browser_res_select_option, "已选择选项")
+        "set_checked" -> AppStrings.get(R.string.trace_browser_res_set_checked, "已切换状态")
+        "press_key" -> AppStrings.get(R.string.trace_browser_res_press_key, "已发送按键")
         "scroll" -> AppStrings.get(R.string.trace_browser_res_scroll, "已滚动网页")
+        "swipe" -> AppStrings.get(R.string.trace_browser_res_swipe, "已滑动网页")
         "screenshot" -> AppStrings.get(R.string.trace_browser_res_screenshot, "已截图")
         "get_page_info" -> AppStrings.get(R.string.trace_browser_res_get_page_info, "已读取页面信息")
         "go_back" -> AppStrings.get(R.string.trace_browser_res_go_back, "已后退")
         "go_forward" -> AppStrings.get(R.string.trace_browser_res_go_forward, "已前进")
         "reload" -> AppStrings.get(R.string.trace_browser_res_reload, "已刷新")
+        "wait_for" -> AppStrings.get(R.string.trace_browser_res_wait_for, "条件已满足")
         "wait_for_selector" -> AppStrings.get(R.string.trace_browser_res_wait_for_selector, "已等到目标元素")
+        "handle_dialog" -> AppStrings.get(R.string.trace_browser_res_handle_dialog, "已处理弹窗")
+        "set_viewport_mode" -> AppStrings.get(R.string.trace_browser_res_set_viewport_mode, "已切换视口")
         else -> AppStrings.get(R.string.trace_res_browser_done, "浏览器操作完成")
     }
 

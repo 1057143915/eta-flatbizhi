@@ -80,10 +80,9 @@ android {
         minSdk = 33
         targetSdk = 37
         // versionCode 规则：yyyyMMdd + 两位当日序号（01 起），发版时随 versionName 一起手动递增。
-        // versionCode 规则：yyyyMMdd + 两位当日序号（01 起），发版时随 versionName 一起手动递增。
-        // 同步上游 4.7.0 后，在本 fork 上加随机壁纸/字体阴影，版本继续递增
-        versionCode = 2026122002
-        versionName = "4.7.1"
+        // 同步上游 4.8.0 后，在本 fork 上继续保留随机壁纸/字体阴影/Magpie 分供应商
+        versionCode = 2026122801
+        versionName = "4.8.0"
 
         ndk {
             // 同时过滤本地与依赖 AAR 的原生库，确保 APK 仅包含 ARM64。
@@ -158,6 +157,9 @@ android {
             merges += "META-INF/xposed/*"
             // 仅排除会引发打包冲突或纯调试用途的元数据，避免误伤 Compose 资源与 Xposed 入口
             excludes += "DebugProbesKt.bin"
+            // 运行期不读取的库内资源：commons-codec 的人名语音规则、仅完整 kotlin-reflect 使用的内建元数据
+            excludes += "org/apache/commons/codec/language/**"
+            excludes += "kotlin/**.kotlin_builtins"
             excludes += "META-INF/*.kotlin_module"
             excludes += "META-INF/INDEX.LIST"
             excludes += "META-INF/io.netty.versions.properties"
@@ -228,6 +230,7 @@ dependencies {
     implementation(libs.miuix.preference)
     implementation(libs.material.icons.extended)
     implementation(libs.androidx.navigationevent)
+    implementation(libs.androidx.webkit)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.activity.compose)

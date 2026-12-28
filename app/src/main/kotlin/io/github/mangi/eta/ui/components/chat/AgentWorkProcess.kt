@@ -33,10 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.key
@@ -75,6 +72,8 @@ import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardBorder
 import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardSurface
 import io.github.mangi.eta.ui.markdown.StreamingMarkdownState
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
+import io.github.mangi.eta.ui.model.SystemNoticeCode
+import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
 import io.github.mangi.eta.ui.model.ThinkingMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityStatusUi
@@ -83,9 +82,13 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.eta.ui.components.StatusError
+import io.github.mangi.eta.ui.components.WorkProcessIcons
 import io.github.mangi.eta.ui.components.color
-import io.github.mangi.eta.ui.components.iconForTool
 import io.github.mangi.eta.ui.components.label
+import io.github.mangi.eta.ui.components.pulseAlpha
+import io.github.mangi.eta.ui.components.rememberDrawPhasePulse as sharedDrawPhasePulse
+import io.github.mangi.eta.ui.components.rememberSteppedPhase
+import io.github.mangi.eta.ui.components.workTimelineIconForTool
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -107,6 +110,7 @@ internal fun AgentWorkProcess(
 ) {
     val running = messages.any { message ->
         (message is ThinkingMessageUi && message.isStreaming) ||
+            (message is SystemNoticeMessageUi && message.code == SystemNoticeCode.ModelRetry && message.running) ||
             (message is ToolActivityMessageUi && message.status == ToolActivityStatusUi.Running)
     }
     val steps = remember(messages) { messages.toWorkSteps() }
@@ -273,12 +277,12 @@ private fun AgentWorkHeader(
         Box(modifier = Modifier.width(WorkGutterWidth), contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = when {
-                    runningTool != null -> iconForTool(runningTool.toolName)
-                    working -> Icons.Rounded.Lightbulb
-                    else -> Icons.Rounded.Checklist
+                    runningTool != null -> workTimelineIconForTool(runningTool.toolName)
+                    working -> WorkProcessIcons.Thinking
+                    else -> WorkProcessIcons.Summary
                 },
                 contentDescription = null,
-                modifier = Modifier.size(14.5.dp),
+                modifier = Modifier.size(15.dp),
                 tint = if (working) colors.primary else iconInk,
             )
         }
@@ -326,7 +330,7 @@ private fun AgentWorkStepNode(
 ) {
     when (step) {
         is AgentWorkStep.ToolGroup -> WorkTimelineNode(
-            icon = iconForTool(step.toolName),
+            icon = workTimelineIconForTool(step.toolName),
             tone = when {
                 step.running -> WorkNodeTone.Running
                 step.failedCount > 0 -> WorkNodeTone.Failed
@@ -339,7 +343,7 @@ private fun AgentWorkStepNode(
 
         is AgentWorkStep.Single -> when (val message = step.message) {
             is ToolActivityMessageUi -> WorkTimelineNode(
-                icon = iconForTool(message.toolName),
+                icon = workTimelineIconForTool(message.toolName),
                 tone = message.status.nodeTone(),
                 isLast = isLast,
             ) {
@@ -351,7 +355,7 @@ private fun AgentWorkStepNode(
             }
 
             is ThinkingMessageUi -> WorkTimelineNode(
-                icon = Icons.Rounded.Lightbulb,
+                icon = WorkProcessIcons.Thinking,
                 tone = if (message.isStreaming) WorkNodeTone.Running else WorkNodeTone.Done,
                 isLast = isLast,
             ) {
@@ -363,7 +367,7 @@ private fun AgentWorkStepNode(
             }
 
             is ToolSummaryMessageUi -> WorkTimelineNode(
-                icon = Icons.Rounded.Build,
+                icon = WorkProcessIcons.Tool,
                 tone = WorkNodeTone.Done,
                 isLast = isLast,
             ) {
@@ -375,6 +379,16 @@ private fun AgentWorkStepNode(
                     showBrowserShortcut = false,
                     compact = true,
                 )
+            }
+
+            is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ModelRetry) {
+                WorkTimelineNode(
+                    icon = WorkProcessIcons.Retry,
+                    tone = if (message.running) WorkNodeTone.Running else WorkNodeTone.Done,
+                    isLast = isLast,
+                ) {
+                    ModelRetryInlineRow(message = message)
+                }
             }
 
             else -> Unit
@@ -467,7 +481,7 @@ private fun WorkNodeBadge(icon: ImageVector, tone: WorkNodeTone, isDark: Boolean
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(12.dp),
+                modifier = Modifier.size(13.dp),
                 tint = colors.primary,
             )
         }
@@ -481,7 +495,7 @@ private fun WorkNodeBadge(icon: ImageVector, tone: WorkNodeTone, isDark: Boolean
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(12.dp),
+                modifier = Modifier.size(13.dp),
                 tint = StatusError,
             )
         }
@@ -496,19 +510,8 @@ private fun WorkNodeBadge(icon: ImageVector, tone: WorkNodeTone, isDark: Boolean
 
 /** 呼吸动画只返回 State，由调用方在 graphicsLayer 中读取，帧间不触发重组。 */
 @Composable
-internal fun rememberDrawPhasePulse(active: Boolean): State<Float>? {
-    if (!active) return null
-    val transition = rememberInfiniteTransition(label = "work_node_pulse")
-    return transition.animateFloat(
-        initialValue = 0.55f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(820, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "work_node_pulse_alpha",
-    )
-}
+internal fun rememberDrawPhasePulse(active: Boolean): State<Float>? =
+    sharedDrawPhasePulse(active = active, minAlpha = 0.55f)
 
 /**
  * 进行中的标题用一道扫过的高光提示“正在发生”。高光在绘制阶段以 SrcAtop 叠在字形上，
@@ -524,21 +527,14 @@ internal fun ShimmerText(
 ) {
     val shimmerModifier = if (active) {
         val highlight = MiuixTheme.colorScheme.onSurface
-        val transition = rememberInfiniteTransition(label = "work_shimmer")
-        val progress = transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1_600, easing = LinearEasing),
-            ),
-            label = "work_shimmer_progress",
-        )
+        val progress = rememberSteppedPhase(1_600)
         Modifier
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
+                val p = progress.value ?: return@drawWithContent
                 val band = maxOf(size.width * 0.35f, 72.dp.toPx())
-                val center = -band + (size.width + band * 2f) * progress.value
+                val center = -band + (size.width + band * 2f) * p
                 drawRect(
                     brush = Brush.horizontalGradient(
                         colors = listOf(Color.Transparent, highlight, Color.Transparent),
@@ -587,7 +583,7 @@ internal val WorkRowHeight: Dp = 30.dp
 internal val WorkGutterWidth: Dp = 18.dp
 internal val WorkGutterGap: Dp = 8.dp
 private val WorkNodeHaloSize: Dp = 18.dp
-private val WorkDoneIconSize: Dp = 13.5.dp
+private val WorkDoneIconSize: Dp = 14.5.dp
 
 /**
  * 用户点击展开列表中的折叠项（工作过程、思考或工具详情）时触发，

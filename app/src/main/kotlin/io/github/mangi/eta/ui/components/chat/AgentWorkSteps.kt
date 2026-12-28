@@ -88,7 +88,7 @@ internal fun List<AgentChatMessageUi>.workSummary(): AgentWorkSummary {
         it is ToolActivityMessageUi && it.toolName == AgentTaskListToolCatalog.TOOL_NAME
     }
     return AgentWorkSummary(
-        thinkingCount = count { it is ThinkingMessageUi },
+        thinkingCount = count { it is ThinkingMessageUi && it.isVisible },
         toolCount = if (externalToolCount > 0) externalToolCount else if (hasTaskList) 1 else 0,
         failedCount = count { it is ToolActivityMessageUi && it.status == ToolActivityStatusUi.Failed },
     )

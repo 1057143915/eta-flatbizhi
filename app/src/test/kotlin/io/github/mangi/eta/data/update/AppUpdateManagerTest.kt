@@ -15,6 +15,8 @@ class AppUpdateManagerTest {
         override var lastSuccessfulCheckMs: Long = 0L,
         override var dismissedVersionCode: Long = 0L,
         override var dismissedVersionName: String = "",
+        override var promptedVersionCode: Long = 0L,
+        override var promptedVersionName: String = "",
     ) : AppUpdateStore
 
     private fun sampleRelease(
@@ -128,6 +130,64 @@ class AppUpdateManagerTest {
         val result = controller.checkManually("4.2.1", 2026120801L)
         assertEquals(ManualUpdateCheckResult.UpToDate, result)
         assertFalse(controller.stateFlow.value.showBadge)
+        assertFalse(controller.stateFlow.value.showStartupDialog)
         assertNull(controller.stateFlow.value.availableRelease)
+    }
+
+    @Test
+    fun startupDialogShowsOncePerVersionAndRespectsIgnoreAndHigherVersion() = runBlocking {
+        var now = 200_000_000L
+        var latest = sampleRelease(version = "4.7.1", versionCode = 2026122002L)
+        val store = FakeAppUpdateStore()
+        val controller = AppUpdateController(
+            store = store,
+            fetcher = { latest },
+            clock = { now },
+            ioDispatcher = Dispatchers.Unconfined,
+            cooldownMs = 0L,
+        )
+
+        controller.checkSilentlyIfDue("4.7.0", 2026122001L)
+        assertTrue(controller.stateFlow.value.showStartupDialog)
+        assertTrue(controller.stateFlow.value.showBadge)
+
+        // 弹出一次后标记已提示：不再自动弹，但设置页红点仍保留
+        controller.markStartupDialogShown(latest)
+        assertFalse(controller.stateFlow.value.showStartupDialog)
+        assertTrue(controller.stateFlow.value.showBadge)
+
+        // 新实例模拟下次启动再次检查同版本，不会重复弹窗
+        val secondLaunch = AppUpdateController(
+            store = store,
+            fetcher = { latest },
+            clock = { now + 60_000L },
+            ioDispatcher = Dispatchers.Unconfined,
+            cooldownMs = 0L,
+        )
+        secondLaunch.checkSilentlyIfDue("4.7.0", 2026122001L)
+        assertFalse(secondLaunch.stateFlow.value.showStartupDialog)
+        assertTrue(secondLaunch.stateFlow.value.showBadge)
+
+        // 手动检查不触发启动弹窗标志
+        secondLaunch.checkManually("4.7.0", 2026122001L)
+        assertFalse(secondLaunch.stateFlow.value.showStartupDialog)
+
+        // 忽略此版本后红点与弹窗均静默
+        secondLaunch.dismissUpdate(latest)
+        assertFalse(secondLaunch.stateFlow.value.showBadge)
+        assertFalse(secondLaunch.stateFlow.value.showStartupDialog)
+
+        // 发布更高版本后重新弹窗并亮起红点
+        latest = sampleRelease(version = "4.7.2", versionCode = 2026122003L)
+        val thirdLaunch = AppUpdateController(
+            store = store,
+            fetcher = { latest },
+            clock = { now + 120_000L },
+            ioDispatcher = Dispatchers.Unconfined,
+            cooldownMs = 0L,
+        )
+        thirdLaunch.checkSilentlyIfDue("4.7.0", 2026122001L)
+        assertTrue(thirdLaunch.stateFlow.value.showStartupDialog)
+        assertTrue(thirdLaunch.stateFlow.value.showBadge)
     }
 }

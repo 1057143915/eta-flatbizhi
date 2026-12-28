@@ -528,6 +528,7 @@ internal fun AgentTopBarChatHeader(
                             ) {
                                 ModelBrandMark(
                                     modelId = selected?.modelId,
+                                    displayName = selected?.displayName ?: displayModelWithEffort,
                                     sourceType = selected?.providerSourceType,
                                     size = 15.dp,
                                 )
@@ -666,6 +667,7 @@ private fun GlassModelPopupItem(
     ) {
         ModelBrandMark(
             modelId = model.modelId,
+            displayName = model.displayName,
             sourceType = model.providerSourceType,
             size = 20.dp,
         )
@@ -715,6 +717,7 @@ private fun ModelSubtitleRow(
     ) {
         ModelBrandMark(
             modelId = selected?.modelId,
+            displayName = selected?.displayName ?: modelName,
             sourceType = selected?.providerSourceType,
             size = 11.dp,
         )
@@ -1126,6 +1129,7 @@ private fun ModelPickerOptionRow(
     ) {
         ModelBrandMark(
             modelId = modelId,
+            displayName = title,
             sourceType = sourceType,
             size = 20.dp,
         )
@@ -1167,8 +1171,9 @@ internal fun ModelBrandMark(
     modelId: String?,
     sourceType: String?,
     size: Dp,
+    displayName: String? = null,
 ) {
-    val logo = modelOrProviderBrandLogoRes(modelId, sourceType)
+    val logo = modelOrProviderBrandLogoRes(modelId, sourceType, displayName)
     if (logo != null) {
         Image(
             painter = painterResource(logo),

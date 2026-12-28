@@ -8,9 +8,12 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,7 +50,9 @@ import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
@@ -101,6 +106,7 @@ import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
+import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.Add
@@ -204,6 +210,7 @@ internal fun rememberInputBarPopupLayout(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun AgentAttachmentPickerButton(
     glassBackdrop: Backdrop?,
@@ -216,6 +223,8 @@ internal fun AgentAttachmentPickerButton(
     onAttachFiles: (List<String>) -> Unit,
     onAttachFolder: (String) -> Unit,
     onAttachFilePath: (String) -> Unit,
+    onTriggerReference: (() -> Unit)? = null,
+    onTriggerCommand: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -306,12 +315,11 @@ internal fun AgentAttachmentPickerButton(
             MiuixIcons.Glass.Edit,
         )
     }
+    val buttonInteractionSource = remember { MutableInteractionSource() }
     Box(modifier = modifier) {
-        IconButton(
-            onClick = { showPopup = true },
-            minWidth = 34.dp,
-            minHeight = 34.dp,
+        Box(
             modifier = Modifier
+                .size(34.dp)
                 .then(
                     if (isFlatShell) {
                         Modifier
@@ -326,7 +334,24 @@ internal fun AgentAttachmentPickerButton(
                     val bounds = it.boundsInWindow()
                     buttonTopPx = bounds.top
                     buttonBottomPx = bounds.bottom
-                },
+                }
+                .clip(CircleShape)
+                .glassPress(buttonInteractionSource)
+                .combinedClickable(
+                    interactionSource = buttonInteractionSource,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = { showPopup = true },
+                    onLongClick = if (onTriggerCommand != null) {
+                        {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onTriggerCommand()
+                        }
+                    } else {
+                        null
+                    },
+                ),
+            contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = MiuixIcons.Glass.Add,
@@ -342,13 +367,41 @@ internal fun AgentAttachmentPickerButton(
             )
         }
         if (isFlatShell) {
-            val menuItems = remember(options, optionIcons) {
-                options.mapIndexed { index, label ->
-                    FlatAttachmentMenuItem(
-                        icon = optionIcons[index],
-                        label = label,
-                        onClick = { onSelectOption(index) },
-                    )
+            val menuItems = remember(options, optionIcons, onTriggerReference, onTriggerCommand) {
+                buildList {
+                    options.forEachIndexed { index, label ->
+                        add(
+                            FlatAttachmentMenuItem(
+                                icon = optionIcons[index],
+                                label = label,
+                                onClick = { onSelectOption(index) },
+                            ),
+                        )
+                    }
+                    if (onTriggerReference != null) {
+                        add(
+                            FlatAttachmentMenuItem(
+                                icon = Icons.Rounded.Link,
+                                label = "引用上下文 (@)",
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onTriggerReference()
+                                },
+                            ),
+                        )
+                    }
+                    if (onTriggerCommand != null) {
+                        add(
+                            FlatAttachmentMenuItem(
+                                icon = Icons.Rounded.Widgets,
+                                label = "快捷命令 (/)",
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onTriggerCommand()
+                                },
+                            ),
+                        )
+                    }
                 }
             }
             FlatAttachmentPopup(
@@ -434,6 +487,31 @@ internal fun AgentAttachmentPickerButton(
                                 onSelectOption(index)
                             },
                         )
+                    }
+                    if (onTriggerReference != null || onTriggerCommand != null) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        if (onTriggerReference != null) {
+                            GlassPopupItem(
+                                text = "引用上下文 (@)",
+                                icon = Icons.Rounded.Link,
+                                onClick = {
+                                    showPopup = false
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onTriggerReference()
+                                },
+                            )
+                        }
+                        if (onTriggerCommand != null) {
+                            GlassPopupItem(
+                                text = "快捷命令 (/)",
+                                icon = Icons.Rounded.Widgets,
+                                onClick = {
+                                    showPopup = false
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onTriggerCommand()
+                                },
+                            )
+                        }
                     }
                 }
             }

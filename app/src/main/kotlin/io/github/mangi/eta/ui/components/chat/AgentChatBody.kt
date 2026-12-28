@@ -1,6 +1,8 @@
 package io.github.mangi.eta.ui.components.chat
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
@@ -77,6 +79,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -88,7 +91,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastCoerceIn
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
+import io.github.mangi.eta.agent.browser.AgentBrowserSession
 import io.github.mangi.eta.agent.browser.BrowserSessionSnapshot
+import io.github.mangi.eta.ui.components.browser.BrowserCompanionPane
+import io.github.mangi.eta.ui.components.browser.ChatBrowserDockStage
+import io.github.mangi.eta.ui.layout.DockedConversationPaneMinWidth
+import io.github.mangi.eta.ui.layout.rememberWindowWidthDp
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.agent.plugin.model.PendingPluginInstall
@@ -120,10 +128,14 @@ import io.github.mangi.eta.ui.markdown.rich.LocalRichMarkdownHost
 import io.github.mangi.eta.ui.markdown.rich.RichMarkdownInteractionHost
 import io.github.mangi.eta.ui.layout.rememberFloatingBottomBarInsets
 import io.github.mangi.eta.ui.markdown.StreamingMarkdownStateCache
+import io.github.mangi.eta.ui.components.chat.composer.ComposerOverflowDockLayout
+import io.github.mangi.eta.ui.components.chat.composer.ComposerPopupOverlay
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.AgentContextUsageUi
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
+import io.github.mangi.eta.ui.model.ComposerCallbacks
+import io.github.mangi.eta.ui.model.ComposerUiState
 import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
 import io.github.mangi.eta.ui.model.LiveTurnUsageUi
 import io.github.mangi.eta.ui.model.MessageEditUiState
@@ -235,6 +247,7 @@ internal fun AgentChatBody(
     onOpenSuggestionSettings: () -> Unit = {},
     onRunTraceClick: () -> Unit,
     onOpenBrowser: () -> Unit,
+    onBrowserCompanionVisibilityChanged: (Boolean) -> Unit = {},
     hasEarlierMessages: Boolean = false,
     messageStartIndex: Int = 0,
     earlierStatsPrefix: SessionStatsPrefixState = SessionStatsPrefixState.Empty,
@@ -252,6 +265,8 @@ internal fun AgentChatBody(
     onRunPluginMessageAction: (PluginMessageActionEntry, String, String, String) -> Unit = { _, _, _, _ -> },
     emptyContent: (@Composable (Modifier) -> Unit)? = null,
     inputPlaceholderOverride: String? = null,
+    composerState: ComposerUiState = ComposerUiState(),
+    composerCallbacks: ComposerCallbacks = ComposerCallbacks.Empty,
     modifier: Modifier = Modifier,
 ) {
     val visibleMessages = remember(messages, messageEdit?.targetMessageId, messageEdit?.preserveFollowingMessages) {
@@ -270,8 +285,62 @@ internal fun AgentChatBody(
     val density = LocalDensity.current
     val imeBottomPx = WindowInsets.ime.getBottom(density)
     val isKeyboardVisible = imeBottomPx > 0
-    val browserSnapshot = LocalAgentBrowserSession.current?.snapshots?.collectAsStateWithLifecycle()?.value
+    val browserSession = LocalAgentBrowserSession.current
+    val browserSnapshot = browserSession?.snapshots?.collectAsStateWithLifecycle()?.value
         ?: BrowserSessionSnapshot()
+    val windowWidthDp = rememberWindowWidthDp()
+    val isCompanionSupported = windowWidthDp >= DockedConversationPaneMinWidth
+    var companionDismissed by rememberSaveable(browserSession.hashCode()) { mutableStateOf(false) }
+    var companionHadStreaming by remember(browserSession) { mutableStateOf(isStreaming) }
+    var companionActiveInTurn by remember(browserSession) { mutableStateOf(browserSnapshot.isAgentActive) }
+    LaunchedEffect(isStreaming) {
+        if (isStreaming) {
+            companionActiveInTurn = browserSnapshot.isAgentActive || browserSnapshot.needsUserAttention
+        }
+    }
+    LaunchedEffect(browserSnapshot.isAgentActive, browserSnapshot.needsUserAttention) {
+        if (browserSnapshot.isAgentActive || browserSnapshot.needsUserAttention) {
+            companionActiveInTurn = true
+            companionDismissed = false
+        }
+    }
+    LaunchedEffect(
+        isCompanionSupported,
+        isStreaming,
+        browserSnapshot.available,
+        browserSnapshot.isUserControlling,
+        browserSnapshot.needsUserAttention,
+    ) {
+        if (!isCompanionSupported || browserSession == null) return@LaunchedEffect
+        if (isStreaming) {
+            companionHadStreaming = true
+            return@LaunchedEffect
+        }
+        if (!companionHadStreaming || !browserSnapshot.available) return@LaunchedEffect
+        if (browserSnapshot.isUserControlling || browserSnapshot.needsUserAttention) {
+            browserSession.setIdlePaused(false)
+            companionHadStreaming = false
+            return@LaunchedEffect
+        }
+        if (companionActiveInTurn) {
+            delay(1_100L)
+        }
+        companionDismissed = true
+        companionHadStreaming = false
+        companionActiveInTurn = false
+        delay(280L)
+        browserSession.setIdlePaused(true)
+        delay(90_000L)
+        browserSession.releaseIdlePageAsync()
+    }
+    val showCompanionPane = isCompanionSupported &&
+        browserSession != null &&
+        browserSnapshot.available &&
+        !companionDismissed &&
+        (companionActiveInTurn || browserSnapshot.isAgentActive || browserSnapshot.isUserControlling || browserSnapshot.needsUserAttention)
+    LaunchedEffect(showCompanionPane) {
+        onBrowserCompanionVisibilityChanged(showCompanionPane)
+    }
     val contextUsage = remember(messages, earlierStatsPrefix, liveTurnUsage, modelPickerState.selectedModel) {
         latestContextUsage(
             messages = messages,
@@ -358,101 +427,131 @@ internal fun AgentChatBody(
         SpeechAutoReadAloud(messages = messages, isStreaming = isStreaming)
         var actionSheetTarget by remember { mutableStateOf<MessageActionSheetTarget?>(null) }
         CompositionLocalProvider(LocalRichMarkdownHost provides richMarkdownHost) {
-            AgentChatScaffold(
-                visibleMessages = visibleMessages,
-                hasMessages = visibleMessages.isNotEmpty() || hasEarlierMessages,
-                scrollState = scrollState,
-                input = localDraftText ?: input,
-                modelPickerState = modelPickerState,
-                isCompacting = isCompacting,
-                isBranching = isBranching,
-                isDrawerOpen = isDrawerOpen,
-                contextUsage = contextUsage,
-                isStreaming = isStreaming,
-                reasoningEffort = reasoningEffort,
-                availableReasoningEfforts = availableReasoningEfforts,
-                pendingImages = pendingImages,
-                pendingFileReferences = pendingFileReferences,
-                queuedMessages = queuedMessages,
-                inputSyncVersion = inputSyncVersion + localDraftVersion,
-                focusInputOnSync = if (localDraftText != null) true else focusInputOnSync,
-                messageEdit = messageEdit,
-                quotedMessage = quotedMessage,
-                showEmptySuggestions = !isKeyboardVisible,
-                keepBottomAnchored = keepBottomAnchored,
-                onBottomAnchorChanged = { keepBottomAnchored = it },
-                onSubmit = { text ->
-                    localDraftText = null
-                    sentFromKeyboard = true
-                    // 发送即重新锚定底部：用户从历史上方直接发送时，同帧内 isStreaming 与
-                    // 新消息一起到位，立即回到底部并恢复后续的流式平滑跟底。
-                    keepBottomAnchored = true
-                    onSubmit(text)
-                },
-                onInterruptAndSubmit = { text ->
-                    localDraftText = null
-                    sentFromKeyboard = true
-                    keepBottomAnchored = true
-                    onInterruptAndSubmit(text)
-                },
-                onSteerQueuedMessage = { id ->
-                    keepBottomAnchored = true
-                    onSteerQueuedMessage(id)
-                },
-                onRecallQueuedMessage = onRecallQueuedMessage,
-                onRemoveQueuedMessage = onRemoveQueuedMessage,
-                onReasoningEffortChange = onReasoningEffortChange,
-                toolProfile = toolProfile,
-                onToolProfileSelected = onToolProfileSelected,
-                orchestratorEnabled = orchestratorEnabled,
-                onOrchestratorEnabledChange = onOrchestratorEnabledChange,
-                onCompactContext = onCompactContext,
-                canCompactContext = canCompactContext,
-                onOpenTokenUsageDashboard = onOpenTokenUsageDashboard,
-                onModelSelected = onModelSelected,
-                onStop = onStop,
-                onAttachImage = onAttachImage,
-                onRemoveImage = onRemoveImage,
-                onAttachFiles = onAttachFiles,
-                onAttachFolder = onAttachFolder,
-                onAttachFilePath = onAttachFilePath,
-                onRemoveFileReference = onRemoveFileReference,
-                onEditMessage = onEditMessage,
-                onCancelMessageEdit = onCancelMessageEdit,
-                onQuoteMessage = onQuoteMessage,
-                onClearQuotedMessage = onClearQuotedMessage,
-                onOpenMessageActionSheet = { actionSheetTarget = it },
-                onDeleteMessage = onDeleteMessage,
-                onRegenerateMessage = onRegenerateMessage,
-                onBranchMessage = onBranchMessage,
-                onSelectReplyCandidate = onSelectReplyCandidate,
-                onSuggestionClick = onSuggestionClick,
-                onSuggestionPrefill = onSuggestionPrefill,
-                onOpenSuggestionSettings = onOpenSuggestionSettings,
-                onSubmitUserQuestionReply = { _, reply ->
-                    localDraftText = null
-                    sentFromKeyboard = true
-                    keepBottomAnchored = true
-                    onSubmit(reply.messageToAgent)
-                },
-                answeredQuestionMessageIds = answeredQuestionMessageIds,
-                onRunTraceClick = onRunTraceClick,
-                onOpenBrowser = onOpenBrowser,
-                currentBrowserMessageId = currentBrowserMessageId,
-                hasEarlierMessages = hasEarlierMessages,
-                messageStartIndex = messageStartIndex,
-                historyLoadState = historyLoadState,
-                onLoadEarlierMessages = onLoadEarlierMessages,
-                onHistoryViewportChanged = onHistoryViewportChanged,
-                topInset = topInset,
-                pendingPluginInstall = pendingPluginInstall,
-                pendingPluginInstallBusy = pendingPluginInstallBusy,
-                onConfirmPluginInstall = onConfirmPluginInstall,
-                onDismissPluginInstall = onDismissPluginInstall,
-                emptyContent = emptyContent,
-                inputPlaceholderOverride = inputPlaceholderOverride,
-                modifier = modifier,
-            )
+            Row(modifier = modifier.fillMaxSize()) {
+                AgentChatScaffold(
+                    visibleMessages = visibleMessages,
+                    hasMessages = visibleMessages.isNotEmpty() || hasEarlierMessages,
+                    scrollState = scrollState,
+                    input = localDraftText ?: input,
+                    modelPickerState = modelPickerState,
+                    isCompacting = isCompacting,
+                    isBranching = isBranching,
+                    isDrawerOpen = isDrawerOpen,
+                    contextUsage = contextUsage,
+                    isStreaming = isStreaming,
+                    reasoningEffort = reasoningEffort,
+                    availableReasoningEfforts = availableReasoningEfforts,
+                    pendingImages = pendingImages,
+                    pendingFileReferences = pendingFileReferences,
+                    queuedMessages = queuedMessages,
+                    inputSyncVersion = inputSyncVersion + localDraftVersion,
+                    focusInputOnSync = if (localDraftText != null) true else focusInputOnSync,
+                    messageEdit = messageEdit,
+                    quotedMessage = quotedMessage,
+                    showEmptySuggestions = !isKeyboardVisible,
+                    keepBottomAnchored = keepBottomAnchored,
+                    onBottomAnchorChanged = { keepBottomAnchored = it },
+                    onSubmit = { text ->
+                        localDraftText = null
+                        sentFromKeyboard = true
+                        // 发送即重新锚定底部：用户从历史上方直接发送时，同帧内 isStreaming 与
+                        // 新消息一起到位，立即回到底部并恢复后续的流式平滑跟底。
+                        keepBottomAnchored = true
+                        onSubmit(text)
+                    },
+                    onInterruptAndSubmit = { text ->
+                        localDraftText = null
+                        sentFromKeyboard = true
+                        keepBottomAnchored = true
+                        onInterruptAndSubmit(text)
+                    },
+                    onSteerQueuedMessage = { id ->
+                        keepBottomAnchored = true
+                        onSteerQueuedMessage(id)
+                    },
+                    onRecallQueuedMessage = onRecallQueuedMessage,
+                    onRemoveQueuedMessage = onRemoveQueuedMessage,
+                    onReasoningEffortChange = onReasoningEffortChange,
+                    toolProfile = toolProfile,
+                    onToolProfileSelected = onToolProfileSelected,
+                    orchestratorEnabled = orchestratorEnabled,
+                    onOrchestratorEnabledChange = onOrchestratorEnabledChange,
+                    onCompactContext = onCompactContext,
+                    canCompactContext = canCompactContext,
+                    onOpenTokenUsageDashboard = onOpenTokenUsageDashboard,
+                    onModelSelected = onModelSelected,
+                    onStop = onStop,
+                    onAttachImage = onAttachImage,
+                    onRemoveImage = onRemoveImage,
+                    onAttachFiles = onAttachFiles,
+                    onAttachFolder = onAttachFolder,
+                    onAttachFilePath = onAttachFilePath,
+                    onRemoveFileReference = onRemoveFileReference,
+                    onEditMessage = onEditMessage,
+                    onCancelMessageEdit = onCancelMessageEdit,
+                    onQuoteMessage = onQuoteMessage,
+                    onClearQuotedMessage = onClearQuotedMessage,
+                    onOpenMessageActionSheet = { actionSheetTarget = it },
+                    onDeleteMessage = onDeleteMessage,
+                    onRegenerateMessage = onRegenerateMessage,
+                    onBranchMessage = onBranchMessage,
+                    onSelectReplyCandidate = onSelectReplyCandidate,
+                    onSuggestionClick = onSuggestionClick,
+                    onSuggestionPrefill = onSuggestionPrefill,
+                    onOpenSuggestionSettings = onOpenSuggestionSettings,
+                    onSubmitUserQuestionReply = { _, reply ->
+                        localDraftText = null
+                        sentFromKeyboard = true
+                        keepBottomAnchored = true
+                        onSubmit(reply.messageToAgent)
+                    },
+                    answeredQuestionMessageIds = answeredQuestionMessageIds,
+                    onRunTraceClick = onRunTraceClick,
+                    onOpenBrowser = onOpenBrowser,
+                    currentBrowserMessageId = currentBrowserMessageId,
+                    browserSession = browserSession,
+                    browserSnapshot = browserSnapshot,
+                    isKeyboardVisible = isKeyboardVisible,
+                    suppressedByCompanionPane = showCompanionPane,
+                    hasEarlierMessages = hasEarlierMessages,
+                    messageStartIndex = messageStartIndex,
+                    historyLoadState = historyLoadState,
+                    onLoadEarlierMessages = onLoadEarlierMessages,
+                    onHistoryViewportChanged = onHistoryViewportChanged,
+                    topInset = topInset,
+                    pendingPluginInstall = pendingPluginInstall,
+                    pendingPluginInstallBusy = pendingPluginInstallBusy,
+                    onConfirmPluginInstall = onConfirmPluginInstall,
+                    onDismissPluginInstall = onDismissPluginInstall,
+                    emptyContent = emptyContent,
+                    inputPlaceholderOverride = inputPlaceholderOverride,
+                    composerState = composerState,
+                    composerCallbacks = composerCallbacks,
+                    modifier = Modifier.weight(1f),
+                )
+                if (isCompanionSupported && browserSession != null) {
+                    AnimatedVisibility(
+                        visible = showCompanionPane,
+                        enter = expandHorizontally(
+                            animationSpec = spring(dampingRatio = 0.86f, stiffness = 360f),
+                            expandFrom = Alignment.End,
+                        ) + fadeIn(tween(180)),
+                        exit = shrinkHorizontally(
+                            animationSpec = spring(dampingRatio = 0.92f, stiffness = 420f),
+                            shrinkTowards = Alignment.End,
+                        ) + fadeOut(tween(140)),
+                    ) {
+                        BrowserCompanionPane(
+                            session = browserSession,
+                            snapshot = browserSnapshot,
+                            topInset = topInset,
+                            onOpenFullBrowser = onOpenBrowser,
+                            onDismiss = { companionDismissed = true },
+                            modifier = Modifier.width((windowWidthDp * 0.44f).coerceIn(360.dp, 540.dp)),
+                        )
+                    }
+                }
+            }
         }
         ChatMessageActionSheet(
             target = actionSheetTarget,
@@ -531,6 +630,10 @@ private fun AgentChatScaffold(
     onRunTraceClick: () -> Unit,
     onOpenBrowser: () -> Unit,
     currentBrowserMessageId: String?,
+    browserSession: AgentBrowserSession? = null,
+    browserSnapshot: BrowserSessionSnapshot = BrowserSessionSnapshot(),
+    isKeyboardVisible: Boolean = false,
+    suppressedByCompanionPane: Boolean = false,
     hasEarlierMessages: Boolean,
     messageStartIndex: Int,
     historyLoadState: ConversationHistoryLoadState,
@@ -545,6 +648,8 @@ private fun AgentChatScaffold(
     onRunPluginMessageAction: (PluginMessageActionEntry, String, String, String) -> Unit = { _, _, _, _ -> },
     emptyContent: (@Composable (Modifier) -> Unit)? = null,
     inputPlaceholderOverride: String? = null,
+    composerState: ComposerUiState = ComposerUiState(),
+    composerCallbacks: ComposerCallbacks = ComposerCallbacks.Empty,
     modifier: Modifier = Modifier,
 ) {
     val flatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
@@ -571,121 +676,153 @@ private fun AgentChatScaffold(
     val activeTaskSnapshot = remember(visibleMessages, isStreaming) {
         if (!isStreaming) null else extractCurrentTurnTaskListSnapshot(visibleMessages)
     }
+    val bottomBarInsets = rememberFloatingBottomBarInsets(
+        baseInsets = WindowInsets.navigationBars,
+        fixedBottomPadding = 10.dp,
+    )
+    var bottomDockHeightPx by remember { mutableIntStateOf(0) }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = Color.Transparent,
-        contentWindowInsets = WindowInsets(
-            left = 0.dp,
-            top = 0.dp,
-            right = 0.dp,
-            bottom = 0.dp,
-        ),
-        bottomBar = {
-            AgentChatBottomBar(
-                input = input,
-                imeAvoidanceEnabled = !isDrawerOpen,
-                isCompacting = isCompacting,
-                contextUsage = contextUsage,
-                showContextUsage = hasMessages,
-                isStreaming = isStreaming,
-                activeTaskSnapshot = activeTaskSnapshot,
-                reasoningEffort = reasoningEffort,
-                availableReasoningEfforts = availableReasoningEfforts,
-                pendingImages = pendingImages,
-                pendingFileReferences = pendingFileReferences,
-                queuedMessages = queuedMessages,
-                inputSyncVersion = inputSyncVersion,
-                focusInputOnSync = focusInputOnSync,
-                messageEdit = messageEdit,
-                quotedMessage = quotedMessage,
-                glassBackdrop = chatBackdrop,
-                onSubmit = onSubmit,
-                onInterruptAndSubmit = onInterruptAndSubmit,
-                onSteerQueuedMessage = onSteerQueuedMessage,
-                onRecallQueuedMessage = onRecallQueuedMessage,
-                onRemoveQueuedMessage = onRemoveQueuedMessage,
-                onReasoningEffortChange = onReasoningEffortChange,
-                toolProfile = toolProfile,
-                onToolProfileSelected = onToolProfileSelected,
-                orchestratorEnabled = orchestratorEnabled,
-                onOrchestratorEnabledChange = onOrchestratorEnabledChange,
-                onCompactContext = onCompactContext,
-                canCompactContext = canCompactContext,
-                onOpenTokenUsageDashboard = onOpenTokenUsageDashboard,
-                onStop = onStop,
-                onAttachImage = onAttachImage,
-                onRemoveImage = onRemoveImage,
-                onAttachFiles = onAttachFiles,
-                onAttachFolder = onAttachFolder,
-                onAttachFilePath = onAttachFilePath,
-                onRemoveFileReference = onRemoveFileReference,
-                onCancelMessageEdit = onCancelMessageEdit,
-                onClearQuotedMessage = onClearQuotedMessage,
-                pendingPluginInstall = pendingPluginInstall,
-                pendingPluginInstallBusy = pendingPluginInstallBusy,
-                onConfirmPluginInstall = onConfirmPluginInstall,
-                onDismissPluginInstall = onDismissPluginInstall,
-                placeholderOverride = inputPlaceholderOverride,
+    ComposerOverflowDockLayout(
+        imeAvoidanceEnabled = !isDrawerOpen,
+        bottomBarInsets = bottomBarInsets,
+        anchorHeightPx = { bottomDockHeightPx },
+        topSafeInset = topInset,
+        modifier = modifier,
+        stageContent = {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = Color.Transparent,
+                contentWindowInsets = WindowInsets(
+                    left = 0.dp,
+                    top = 0.dp,
+                    right = 0.dp,
+                    bottom = 0.dp,
+                ),
+                bottomBar = {
+                    val isStreamingReplyText = isStreaming && visibleMessages.lastOrNull() is AgentMessageUi
+                    AgentChatBottomBar(
+                        input = input,
+                        imeAvoidanceEnabled = !isDrawerOpen,
+                        isCompacting = isCompacting,
+                        contextUsage = contextUsage,
+                        showContextUsage = hasMessages,
+                        isStreaming = isStreaming,
+                        isStreamingReplyText = isStreamingReplyText,
+                        activeTaskSnapshot = activeTaskSnapshot,
+                        reasoningEffort = reasoningEffort,
+                        availableReasoningEfforts = availableReasoningEfforts,
+                        pendingImages = pendingImages,
+                        pendingFileReferences = pendingFileReferences,
+                        queuedMessages = queuedMessages,
+                        inputSyncVersion = inputSyncVersion,
+                        focusInputOnSync = focusInputOnSync,
+                        messageEdit = messageEdit,
+                        quotedMessage = quotedMessage,
+                        glassBackdrop = chatBackdrop,
+                        browserSession = browserSession,
+                        browserSnapshot = browserSnapshot,
+                        isKeyboardVisible = isKeyboardVisible,
+                        suppressedByCompanionPane = suppressedByCompanionPane,
+                        onOpenBrowser = onOpenBrowser,
+                        composerState = composerState,
+                        composerCallbacks = composerCallbacks,
+                        onBottomDockHeightChanged = { bottomDockHeightPx = it },
+                        bottomBarInsetsOverride = bottomBarInsets,
+                        onSubmit = onSubmit,
+                        onInterruptAndSubmit = onInterruptAndSubmit,
+                        onSteerQueuedMessage = onSteerQueuedMessage,
+                        onRecallQueuedMessage = onRecallQueuedMessage,
+                        onRemoveQueuedMessage = onRemoveQueuedMessage,
+                        onReasoningEffortChange = onReasoningEffortChange,
+                        toolProfile = toolProfile,
+                        onToolProfileSelected = onToolProfileSelected,
+                        orchestratorEnabled = orchestratorEnabled,
+                        onOrchestratorEnabledChange = onOrchestratorEnabledChange,
+                        onCompactContext = onCompactContext,
+                        canCompactContext = canCompactContext,
+                        onOpenTokenUsageDashboard = onOpenTokenUsageDashboard,
+                        onStop = onStop,
+                        onAttachImage = onAttachImage,
+                        onRemoveImage = onRemoveImage,
+                        onAttachFiles = onAttachFiles,
+                        onAttachFolder = onAttachFolder,
+                        onAttachFilePath = onAttachFilePath,
+                        onRemoveFileReference = onRemoveFileReference,
+                        onCancelMessageEdit = onCancelMessageEdit,
+                        onClearQuotedMessage = onClearQuotedMessage,
+                        pendingPluginInstall = pendingPluginInstall,
+                        pendingPluginInstallBusy = pendingPluginInstallBusy,
+                        onConfirmPluginInstall = onConfirmPluginInstall,
+                        onDismissPluginInstall = onDismissPluginInstall,
+                        placeholderOverride = inputPlaceholderOverride,
+                    )
+                },
+            ) { innerPadding ->
+                val bottomPadding = innerPadding.calculateBottomPadding()
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(bodyCaptureModifier),
+                ) {
+                    if (!hasMessages) {
+                        val emptyModifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = topInset, bottom = bottomPadding)
+                        if (emptyContent != null) {
+                            emptyContent(emptyModifier)
+                        } else {
+                            EmptyChatState(
+                                showSuggestions = showEmptySuggestions,
+                                onSuggestionClick = onSuggestionClick,
+                                onSuggestionPrefill = onSuggestionPrefill,
+                                onOpenSuggestionSettings = onOpenSuggestionSettings,
+                                modifier = emptyModifier,
+                            )
+                        }
+                    } else {
+                        AgentConversationMessages(
+                            visibleMessages = visibleMessages,
+                            scrollState = scrollState,
+                            isStreaming = isStreaming,
+                            topInset = topInset,
+                            bottomInset = bottomPadding,
+                            keepBottomAnchored = keepBottomAnchored,
+                            onBottomAnchorChanged = onBottomAnchorChanged,
+                            onSuggestionClick = onSuggestionClick,
+                            onRunTraceClick = onRunTraceClick,
+                            onOpenBrowser = onOpenBrowser,
+                            onEditMessage = onEditMessage,
+                            onDeleteMessage = onDeleteMessage,
+                            onRegenerateMessage = onRegenerateMessage,
+                            onBranchMessage = onBranchMessage,
+                            onSelectReplyCandidate = onSelectReplyCandidate,
+                            onEditGeneratedImage = onAttachImage,
+                            onSubmitUserQuestionReply = onSubmitUserQuestionReply,
+                            answeredQuestionMessageIds = answeredQuestionMessageIds,
+                            onQuoteSelectedText = onQuoteMessage,
+                            onOpenMessageActionSheet = onOpenMessageActionSheet,
+                            messageActionsEnabled = !isStreaming && !isCompacting && messageEdit == null,
+                            editTargetMessageId = messageEdit?.targetMessageId,
+                            currentBrowserMessageId = currentBrowserMessageId,
+                            hasEarlierMessages = hasEarlierMessages,
+                            messageStartIndex = messageStartIndex,
+                            historyLoadState = historyLoadState,
+                            onLoadEarlierMessages = onLoadEarlierMessages,
+                            onHistoryViewportChanged = onHistoryViewportChanged,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+        },
+        overlayContent = {
+            ComposerPopupOverlay(
+                state = composerState.popup,
+                callbacks = composerCallbacks,
+                backdrop = chatBackdrop,
             )
         },
-    ) { innerPadding ->
-        val bottomPadding = innerPadding.calculateBottomPadding()
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(bodyCaptureModifier),
-        ) {
-            if (!hasMessages) {
-                val emptyModifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = topInset, bottom = bottomPadding)
-                if (emptyContent != null) {
-                    emptyContent(emptyModifier)
-                } else {
-                    EmptyChatState(
-                        showSuggestions = showEmptySuggestions,
-                        onSuggestionClick = onSuggestionClick,
-                        onSuggestionPrefill = onSuggestionPrefill,
-                        onOpenSuggestionSettings = onOpenSuggestionSettings,
-                        modifier = emptyModifier,
-                    )
-                }
-            } else {
-                AgentConversationMessages(
-                    visibleMessages = visibleMessages,
-                    scrollState = scrollState,
-                    isStreaming = isStreaming,
-                    topInset = topInset,
-                    bottomInset = bottomPadding,
-                    keepBottomAnchored = keepBottomAnchored,
-                    onBottomAnchorChanged = onBottomAnchorChanged,
-                    onSuggestionClick = onSuggestionClick,
-                    onRunTraceClick = onRunTraceClick,
-                    onOpenBrowser = onOpenBrowser,
-                    onEditMessage = onEditMessage,
-                    onDeleteMessage = onDeleteMessage,
-                    onRegenerateMessage = onRegenerateMessage,
-                    onBranchMessage = onBranchMessage,
-                    onSelectReplyCandidate = onSelectReplyCandidate,
-                    onEditGeneratedImage = onAttachImage,
-                    onSubmitUserQuestionReply = onSubmitUserQuestionReply,
-                    answeredQuestionMessageIds = answeredQuestionMessageIds,
-                    onQuoteSelectedText = onQuoteMessage,
-                    onOpenMessageActionSheet = onOpenMessageActionSheet,
-                    messageActionsEnabled = !isStreaming && !isCompacting && messageEdit == null,
-                    editTargetMessageId = messageEdit?.targetMessageId,
-                    currentBrowserMessageId = currentBrowserMessageId,
-                    hasEarlierMessages = hasEarlierMessages,
-                    messageStartIndex = messageStartIndex,
-                    historyLoadState = historyLoadState,
-                    onLoadEarlierMessages = onLoadEarlierMessages,
-                    onHistoryViewportChanged = onHistoryViewportChanged,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
-    }
+    )
 }
 
 @Composable
@@ -1358,6 +1495,12 @@ internal fun List<AgentChatMessageUi>.toTimelineEntries(
 
     fun flushWorkProcess() {
         if (workMessages.isEmpty()) return
+        // 纯重试记录没有相邻的思考/工具步骤时直接独立渲染，避免出现空壳“已完成分析”标题。
+        if (workMessages.all { it is SystemNoticeMessageUi && it.code == SystemNoticeCode.ModelRetry }) {
+            workMessages.forEach { add(AgentTimelineEntry.Message(it)) }
+            workMessages.clear()
+            return
+        }
         // 历史页可能从同一工作过程的中间开始；前插补齐后保留已显示分组的身份和滚动锚点。
         val messageIds = workMessages.mapTo(HashSet()) { it.id }
         val previousEntry = workMessages.firstNotNullOfOrNull { previousWorkByMessageId[it.id] }
@@ -1372,6 +1515,9 @@ internal fun List<AgentChatMessageUi>.toTimelineEntries(
     }
 
     this@toTimelineEntries.forEach { message ->
+        if (message is ThinkingMessageUi && !message.isVisible) {
+            return@forEach
+        }
         if (message.isWorkProcessMessage()) {
             workMessages += message
         } else {
@@ -1390,6 +1536,7 @@ private fun AgentTimelineEntry.contentType(): Any = when (this) {
 private fun AgentChatMessageUi.isWorkProcessMessage(): Boolean =
     this is ThinkingMessageUi ||
         this is ToolSummaryMessageUi ||
+        (this is SystemNoticeMessageUi && code == SystemNoticeCode.ModelRetry) ||
         (this is ToolActivityMessageUi &&
             toolName != ImageGenToolCatalog.TOOL_NAME &&
             toolName != AgentUserQuestionToolCatalog.TOOL_NAME)
@@ -1425,7 +1572,9 @@ internal fun resolveFinalResultMessageIds(
 }
 
 private fun SystemNoticeMessageUi.isTurnTerminalNotice(): Boolean =
-    code != SystemNoticeCode.ContextCompaction && !id.startsWith("rewrite-result-")
+    code != SystemNoticeCode.ContextCompaction &&
+        code != SystemNoticeCode.ModelRetry &&
+        !id.startsWith("rewrite-result-")
 
 @Composable
 private fun AgentChatBottomBar(
@@ -1435,6 +1584,7 @@ private fun AgentChatBottomBar(
     contextUsage: AgentContextUsageUi,
     showContextUsage: Boolean,
     isStreaming: Boolean,
+    isStreamingReplyText: Boolean = false,
     activeTaskSnapshot: TaskListSnapshot?,
     reasoningEffort: ReasoningEffort,
     availableReasoningEfforts: List<ReasoningEffort>,
@@ -1446,6 +1596,15 @@ private fun AgentChatBottomBar(
     messageEdit: MessageEditUiState?,
     quotedMessage: QuotedMessageUi?,
     glassBackdrop: Backdrop?,
+    browserSession: AgentBrowserSession? = null,
+    browserSnapshot: BrowserSessionSnapshot = BrowserSessionSnapshot(),
+    isKeyboardVisible: Boolean = false,
+    suppressedByCompanionPane: Boolean = false,
+    onOpenBrowser: () -> Unit = {},
+    composerState: ComposerUiState = ComposerUiState(),
+    composerCallbacks: ComposerCallbacks = ComposerCallbacks.Empty,
+    onBottomDockHeightChanged: ((Int) -> Unit)? = null,
+    bottomBarInsetsOverride: WindowInsets? = null,
     onSubmit: (String) -> Unit,
     onInterruptAndSubmit: (String) -> Unit,
     onSteerQueuedMessage: (String) -> Unit,
@@ -1482,7 +1641,7 @@ private fun AgentChatBottomBar(
     val useLiquidGlassBottomFade = hasCustomBg &&
         appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS
     val surface = flatPalette?.pageBackground ?: MiuixTheme.colorScheme.surface
-    val bottomBarInsets = rememberFloatingBottomBarInsets(
+    val bottomBarInsets = bottomBarInsetsOverride ?: rememberFloatingBottomBarInsets(
         baseInsets = WindowInsets.navigationBars,
         fixedBottomPadding = 10.dp,
     )
@@ -1531,8 +1690,31 @@ private fun AgentChatBottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(bottomBarInsets)
-                .padding(top = if (flatShell) 8.dp else 14.dp, start = 14.dp, end = 14.dp, bottom = 10.dp),
+                .padding(top = if (flatShell) 8.dp else 14.dp, start = 14.dp, end = 14.dp, bottom = 10.dp)
+                .onSizeChanged { size ->
+                    onBottomDockHeightChanged?.invoke(size.height)
+                },
         ) {
+            if (browserSession != null) {
+                ChatBrowserDockStage(
+                    session = browserSession,
+                    snapshot = browserSnapshot,
+                    isStreaming = isStreaming,
+                    isStreamingReplyText = isStreamingReplyText,
+                    isKeyboardVisible = isKeyboardVisible,
+                    hasInputDeckConflict = queuedMessages.isNotEmpty() ||
+                        pendingImages.isNotEmpty() ||
+                        pendingFileReferences.isNotEmpty() ||
+                        messageEdit != null ||
+                        quotedMessage != null ||
+                        pendingPluginInstall != null ||
+                        composerState.isPopupVisible,
+                    suppressedByCompanionPane = suppressedByCompanionPane,
+                    glassBackdrop = glassBackdrop,
+                    onOpenFullBrowser = onOpenBrowser,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+            }
             AnimatedVisibility(
                 visible = pendingPluginInstall != null,
                 enter = fadeIn(tween(180)) + expandVertically(expandFrom = Alignment.Bottom),
@@ -1612,6 +1794,8 @@ private fun AgentChatBottomBar(
                 onAttachFilePath = onAttachFilePath,
                 onRemoveFileReference = onRemoveFileReference,
                 onCancelMessageEdit = onCancelMessageEdit,
+                composerState = composerState,
+                composerCallbacks = composerCallbacks,
                 glassBackdrop = glassBackdrop,
                 placeholderOverride = placeholderOverride,
                 modifier = Modifier.fillMaxWidth(),

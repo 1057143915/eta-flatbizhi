@@ -14,7 +14,7 @@ import org.json.JSONObject
  * - Executor 阶段移除 `handoff_to_executor`、`ask_user_question`、`subagent`、`subagent_profile`，避免套娃与越权打断用户。
  */
 internal object OrchestratorPlannerPolicy {
-    const val MAX_ORCHESTRATION_CYCLES = 3
+    const val MAX_ORCHESTRATION_CYCLES = 6
 
     private val EXECUTOR_FORBIDDEN_TOOLS: Set<String> = setOf(
         AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME,
@@ -35,6 +35,8 @@ internal object OrchestratorPlannerPolicy {
         appendLine("- 终端与深度排查分工：规划期 subagent 仅允许只读 explore（无 terminal 权限）；凡是需要执行终端命令（如 df/du/dumpsys/日志审计/脚本）的深度只读排查或修改任务，不要尝试创建自定义 subagent，直接调用 ${AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME} 交由执行层批量完成。")
         appendLine("- 不杀鸡用牛刀：纯闲聊、概念问答、翻译或只需规划期只读工具就能答完的轻量查询，直接回答用户，不要调用 ${AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME}。")
         appendLine("- 复杂改动/执行任务：先用只读工具摸清精确路径与现状，再调用 ${AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME}，把完整冻结方案（goal / plan / steps / verification / replan_conditions）交给高速执行层落地；执行层看不到规划期完整历史，必须写清细节。")
+        appendLine("- 按阶段切片派发：涉及“环境/工具安装 + 改代码 + 写脚本 + 编译验错”的重型工程任务，优先按阶段拆成聚焦的多次交接（如先改代码、再构建验证），不要把所有重活全塞进单次派发。")
+        appendLine("- 断点续接不返工：若执行层因轮次上限或插话暂停回交，先核对回交战报中的已完成步骤与工具轨迹，下一次 ${AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME} 只派发尚未完成的增量步骤，绝不从头重复已完成工作。")
         appendLine("- 复审闭环：收到执行层回交后，若已达标则用精炼人话向用户总结交付；若被卡住、触及循环守卫或用户中途补充了指令，则基于真实事实修正方案后再派（单轮最多 $maxCycles 次派发），或调用 ask_user_question 交由用户拍板。")
         appendLine("</orchestrator_planner_mode>")
     }.trim()

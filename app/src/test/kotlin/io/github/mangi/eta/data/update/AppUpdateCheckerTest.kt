@@ -111,7 +111,7 @@ class AppUpdateCheckerTest {
               "quarkPasscode": "qk12",
               "baiduUrl": "https://pan.baidu.com/s/custombaidu?pwd=bd34",
               "baiduPasscode": "bd34",
-              "homepage": "https://github.com/ZhengNan-dev/eta-flat/blob/feat/chat-flat-rich-ui/CHANGELOG.md"
+              "homepage": "https://github.com/ZhengNan-dev/eta-flat/blob/release-meta/CHANGELOG.md"
             }
         """.trimIndent()
         val parsed = AppUpdateChecker.parseUpdateManifestJson(json)

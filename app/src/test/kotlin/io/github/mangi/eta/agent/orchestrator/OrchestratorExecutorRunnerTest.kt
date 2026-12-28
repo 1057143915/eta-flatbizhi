@@ -29,7 +29,7 @@ class OrchestratorExecutorRunnerTest {
             parentController = parentController,
             parentEvents = parentEvents,
         ) { args ->
-            assertTrue(args.extraSystemContext.contains("<frozen_execution_plan cycle=\"1/3\">"))
+            assertTrue(args.extraSystemContext.contains("<frozen_execution_plan cycle=\"1/6\">"))
             val midTask = TaskListSnapshot(
                 title = "编排 · 修 Bug",
                 items = listOf(
@@ -72,7 +72,7 @@ class OrchestratorExecutorRunnerTest {
         val payload = JSONObject(result.content)
         assertTrue(payload.getBoolean("ok"))
         assertEquals("completed", payload.getString("status"))
-        assertEquals("1/3", payload.getString("cycle"))
+        assertEquals("1/6", payload.getString("cycle"))
         assertFalse(result.sensitive)
 
         val snap = SubagentActivitySnapshot.decode(result.command)
@@ -92,15 +92,58 @@ class OrchestratorExecutorRunnerTest {
 
     @Test
     fun loopGuardSteeringSensitiveAndCycleLimitPropagateCleanly() {
+        assertEquals(6, OrchestratorPlannerPolicy.MAX_ORCHESTRATION_CYCLES)
+        assertEquals(18, OrchestratorExecutorRunner.DEFAULT_EXECUTOR_GUARD_CONFIG.softReminderRound)
+        assertEquals(28, OrchestratorExecutorRunner.DEFAULT_EXECUTOR_GUARD_CONFIG.hardStopRound)
         val parentEvents = mutableListOf<AgentEvent>()
         val parentController = AgentRunController()
         var mode = "guard"
         val runner = createRunner(
             parentController = parentController,
             parentEvents = parentEvents,
+            maxCycles = 3,
         ) { args ->
             when (mode) {
                 "guard" -> {
+                    args.onEvent(
+                        AgentEvent.ToolStarted(
+                            round = 1,
+                            toolCallId = "tc-w1",
+                            name = "write_file",
+                            argsPreview = "写入构建脚本",
+                            command = "/workspace/build-android.sh",
+                        ),
+                    )
+                    args.onEvent(
+                        AgentEvent.ToolFinished(
+                            round = 1,
+                            toolCallId = "tc-w1",
+                            name = "write_file",
+                            resultSummary = "已写入 3809 字符",
+                            imageCount = 0,
+                            imageBytes = 0,
+                            success = true,
+                            command = "/workspace/build-android.sh",
+                        ),
+                    )
+                    args.onEvent(
+                        AgentEvent.ToolFinished(
+                            round = 2,
+                            toolCallId = "tc-task",
+                            name = AgentTaskListToolCatalog.TOOL_NAME,
+                            resultSummary = "1/2",
+                            imageCount = 0,
+                            imageBytes = 0,
+                            success = true,
+                            command = TaskListSnapshot(
+                                title = "编排 · 修 Bug",
+                                items = listOf(
+                                    io.github.mangi.eta.agent.tasklist.TaskListItemSnapshot("s1", "写构建脚本", TaskListItemStatus.COMPLETED),
+                                    io.github.mangi.eta.agent.tasklist.TaskListItemSnapshot("s2", "执行构建", TaskListItemStatus.PENDING),
+                                ),
+                            ).encode(),
+                        ),
+                    )
                     args.onLoopStopMeta(
                         AgentLoop.StopMeta(
                             stopKind = AgentLoop.StopKind.LOOP_GUARD,
@@ -108,7 +151,9 @@ class OrchestratorExecutorRunnerTest {
                             sensitiveToolCallIds = setOf("sens-1"),
                         ),
                     )
-                    AgentModelClient.ModelResponse.Text(content = "连续失败 3 轮")
+                    AgentModelClient.ModelResponse.Text(
+                        content = "已自动暂停（第 28 轮）：连续失败 3 轮。\n\n请在下方选择下一步，或在「其他」中直接补充准确路径或纠偏说明。",
+                    )
                 }
                 "steer" -> {
                     parentController.steer("先别改，只查原因")
@@ -129,6 +174,13 @@ class OrchestratorExecutorRunnerTest {
         assertEquals("guard_triggered", guardJson.getString("status"))
         assertEquals(AgentLoopGuard.REASON_CONSECUTIVE_FAILURES, guardJson.getString("guard_reason_code"))
         assertTrue(guardRes.sensitive)
+        val guardSummary = guardJson.getString("summary")
+        assertFalse(guardSummary.contains("请在下方选择下一步"))
+        assertTrue(guardSummary.contains("写构建脚本"))
+        assertTrue(guardSummary.contains("写入构建脚本"))
+        val guardSnap = SubagentActivitySnapshot.decode(guardRes.command)
+        assertNotNull(guardSnap)
+        assertFalse(guardSnap!!.output.contains("请在下方选择下一步"))
 
         mode = "steer"
         val steerRes = runner.execute(2, handoffCall("h2"))
@@ -147,6 +199,7 @@ class OrchestratorExecutorRunnerTest {
     private fun createRunner(
         parentController: AgentRunController,
         parentEvents: MutableList<AgentEvent>,
+        maxCycles: Int = OrchestratorPlannerPolicy.MAX_ORCHESTRATION_CYCLES,
         completeRunner: (OrchestratorExecutorRunner.ExecutorCompleteArgs) -> AgentModelClient.ModelResponse.Text,
     ): OrchestratorExecutorRunner = OrchestratorExecutorRunner(
         conversationKey = "conv-1",
@@ -166,6 +219,7 @@ class OrchestratorExecutorRunnerTest {
         executorAdditionalTools = JSONArray(),
         executionContext = null,
         onParentEvent = parentEvents::add,
+        maxCycles = maxCycles,
         completeRunner = completeRunner,
     )
 
