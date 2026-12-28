@@ -121,4 +121,4 @@ $env:ANDROID_NDK_HOME = '<path-to-android-ndk-r27c>' # 重编 libeta_quickjs.so 
    - 坚持零注入只读方案（严禁 `ptrace` / `.so` 注入），密码输入框在原生层强制输出 `[REDACTED_PASSWORD]`；默认档强制鉴权脱敏、`FLAG_SECURE` 拦截与金融/密码管理器黑名单，高级档须经风险弹窗确认后才开放 `inspect_object` / `find_instances` 与隐私例外。
    - Android 14+ ARM64 Scudo 原生指针携带高字节 TBI tag，原生读取 `DexFile*`/`ArtField*` 等指针须经 `untag_addr` 去标签；`cdex` 数据区优先兼容 `hdr + 124` 与 `DexFile` 指针并校验字符串；修改 `AppInspectCalibrationProbe` 探针字段须保持 ProGuard `-keep` 并递增 `PROFILE_VERSION` 自动失效旧缓存。
    - 发版边界：当前版本为 `4.8.0`（`versionCode = 2026122801`，`EtaDatabase = v35`）；下次开发新特性收齐前暂不提前修改版本号、`CHANGELOG.md` 与 `update.json`。
-9. **发版文案与开源署名纪律**：所有更新日志（`CHANGELOG.md`、`update.json`、`docs/known-issues.md`）与社区发布动态默认简洁直白，按「同步上游 / 新增 / 优化 / 修复」分块（不默认写长图文帖与插图位），**必须明确区分并注明同步自上游 `Mangi-11/Eta` 的内容与 Eta Flat 本地自研/适配项，严禁冒领上游功劳**。
+9. **发版文案与开源署名纪律**：所有更新日志（`CHANGELOG.md`、`update.json`、`docs/known-issues.md`）与社区发布动态默认简洁直白，按「同步上游 / 新增 / 优化 / 修复」分块（不默认写长图文帖与插图位），**必须明确区分并注明同步自上游 `Mangi-11/Eta` 的内容与 Eta Flat 本地自研/适配项，严禁冒领上游功劳**；对外说明须严格以上一个公开正式版为对比基线，不把本版内测期新功能自身的调试 Bug 写入对外「修复」栏。
