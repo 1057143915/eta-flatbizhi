@@ -84,6 +84,7 @@ import io.github.mangi.eta.agent.magpie.MagpieGatewayHost
 import io.github.mangi.eta.agent.magpie.MagpieRunState
 import io.github.mangi.eta.data.model.ProviderSetting
 import io.github.mangi.eta.data.provider.BuiltinProviders
+import io.github.mangi.eta.data.provider.MagpieGroupLabels
 import io.github.mangi.eta.data.provider.MagpieGroupImporter
 import io.github.mangi.eta.data.provider.effectiveProtocol
 import io.github.mangi.eta.data.provider.hasModelProtocolOverrides
@@ -205,6 +206,9 @@ internal fun ModelProviderListScreen(
 
     val enabledProviders = remember(providers) { providers.filter(ProviderSetting::isEnabled) }
     val disabledProviders = remember(providers) { providers.filterNot(ProviderSetting::isEnabled) }
+    val shownDisabledProviders = remember(disabledProviders) {
+        disabledProviders.filterNot { it.id.equals(MagpieGroupLabels.LOCAL_MAGPIE_ID, ignoreCase = true) }
+    }
     val isSearching = searchQuery.isNotBlank()
     val disabledExpanded = showDisabled || enabledProviders.isEmpty()
 
@@ -269,6 +273,8 @@ internal fun ModelProviderListScreen(
     }
 
     val persistOrder: (List<ProviderSetting>) -> Unit = { next ->
+        // 列表里隐藏了内置 local-magpie，重排时把它补回末尾之前的相对次序不受影响：
+        // 只按可见项重新编号，隐藏项保持原 sortOrder 不动，避免它在「本机 Magpie」页里跳位。
         val ids = next.map(ProviderSetting::id)
         scope.launch {
             ProviderRepository.reorderProviders(ids)
@@ -333,9 +339,13 @@ internal fun ModelProviderListScreen(
         }
     }
 
+    // Magpie 分组供应商显示中文名；内置 local-magpie 只在「本机 Magpie」页管理，不进供应商列表。
     val displayNames = providers.associate { provider ->
         val nameRes = BuiltinProviders.defaultNameRes(provider.id, provider.name)
-        provider.id to (if (nameRes != null) stringResource(nameRes) else provider.name)
+        provider.id to (
+            if (nameRes != null) stringResource(nameRes)
+            else MagpieGroupLabels.displayNameOf(provider.id, provider.name)
+            )
     }
     val filteredProviders = remember(providers, searchQuery, displayNames) {
         val query = searchQuery.trim()
@@ -352,11 +362,13 @@ internal fun ModelProviderListScreen(
         }
     }
     val showReorderButton = providers.size > 1 && (reordering || !isSearching)
-    val primaryProviders = when {
-        reordering -> orderedProviders
-        isSearching -> filteredProviders
-        else -> enabledProviders
-    }
+    val primaryProviders = (
+        when {
+            reordering -> orderedProviders
+            isSearching -> filteredProviders
+            else -> enabledProviders
+        }
+        ).filterNot { it.id.equals(MagpieGroupLabels.LOCAL_MAGPIE_ID, ignoreCase = true) }
     val showDisabledSection = !reordering && !isSearching && disabledProviders.isNotEmpty()
 
     val activeDeleteTarget = providerToDelete ?: retainedProviderToDelete
@@ -695,7 +707,7 @@ internal fun ModelProviderListScreen(
                     exit = shrinkVertically(reorderMotion(), shrinkTowards = Alignment.Top) + fadeOut(reorderFade()),
                 ) {
                     CollapsibleSectionHeader(
-                        text = stringResource(R.string.provider_i18n_disabled_count, disabledProviders.size),
+                        text = stringResource(R.string.provider_i18n_disabled_count, shownDisabledProviders.size),
                         collapsible = enabledProviders.isNotEmpty(),
                         expanded = disabledExpanded,
                         onToggle = { showDisabled = !showDisabled },
@@ -705,7 +717,7 @@ internal fun ModelProviderListScreen(
             }
             if (showDisabledSection && disabledExpanded) {
                 itemsIndexed(
-                    items = disabledProviders,
+                    items = shownDisabledProviders,
                     key = { _, provider -> providerRowKey(provider.id) },
                     contentType = { _, _ -> "provider" },
                 ) { index, provider ->

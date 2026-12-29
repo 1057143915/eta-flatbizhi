@@ -28,7 +28,7 @@ import kotlinx.coroutines.sync.withLock
  */
 internal object MagpieGroupImporter {
 
-    private const val PREFIX = "magpie-"
+    internal const val PREFIX = "magpie-"
     private const val SORT_BASE = 100
     private const val PREFS = "magpie_sync"
     private const val KEY_LAST_ATTEMPT = "last_attempt_at"

@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ProviderSetting
+import io.github.mangi.eta.data.provider.MagpieGroupLabels
 import io.github.mangi.eta.data.provider.ProviderSourceRegistry
 import java.text.NumberFormat
 import java.util.Locale
@@ -136,7 +137,7 @@ internal object AgentModelPickerProjector {
                 models.takeIf(List<*>::isNotEmpty)?.let {
                     AgentModelProviderGroupUi(
                         providerId = provider.id,
-                        providerName = provider.name,
+                        providerName = MagpieGroupLabels.displayNameOf(provider.id, provider.name),
                         providerSourceType = sourceType,
                         models = models,
                     )
@@ -153,7 +154,7 @@ internal object AgentModelPickerProjector {
         AgentModelOptionUi(
             id = model.id,
             providerId = id,
-            providerName = name,
+            providerName = MagpieGroupLabels.displayNameOf(id, name),
             providerSourceType = ProviderSourceRegistry.resolve(this),
             modelId = model.modelId,
             displayName = model.displayName.ifBlank { model.modelId },

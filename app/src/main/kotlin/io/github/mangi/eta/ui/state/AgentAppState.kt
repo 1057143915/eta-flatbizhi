@@ -28,6 +28,7 @@ import io.github.mangi.eta.agent.roleplay.CharacterProfile
 import io.github.mangi.eta.agent.roleplay.RoleplayBinding
 import io.github.mangi.eta.agent.roleplay.RoleplayMessageLink
 import io.github.mangi.eta.agent.roleplay.RoleplayMessageState
+import io.github.mangi.eta.data.provider.MagpieGroupLabels
 import io.github.mangi.eta.data.repository.ConversationBranchUnavailable
 import io.github.mangi.eta.data.repository.CharacterRepository
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
@@ -3278,7 +3279,9 @@ internal class AgentAppState(
                 it.id == completedConversation.modelId || it.modelId == completedConversation.modelId
             }
             val providerId = fallbackProvider?.id.orEmpty()
-            val providerName = fallbackProvider?.name.orEmpty()
+            val providerName = fallbackProvider
+                ?.let { MagpieGroupLabels.displayNameOf(it.id, it.name) }
+                .orEmpty()
             val modelId = fallbackModel?.modelId?.ifBlank { fallbackModel.id }
                 ?: completedConversation.modelId.orEmpty()
             val modelName = fallbackModel?.displayName?.ifBlank { fallbackModel.modelId } ?: modelId
