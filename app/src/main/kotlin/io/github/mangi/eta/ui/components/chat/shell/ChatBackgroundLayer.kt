@@ -278,7 +278,8 @@ private fun peekCachedWallpaper(path: String): ImageBitmap? {
 }
 
 /**
- * 后台采样解码壁纸：长边限制 1920px，PNG/JPEG/WEBP 都走同一个 `BitmapFactory`。
+ * 后台解码壁纸：目标长边 = 屏幕实际长边，**只缩小不放大**，PNG/JPEG/WEBP 统一走 `ImageDecoder`。
+ * 原图比屏幕小就保持原尺寸（不再出现 1440×2178 被解成 720×1089 再放大变糊）。
  * 解码成功后放入单槽内存缓存，切页返回时零闪烁直出；任何异常都返回 null，由调用侧降级。
  */
 private fun decodeWallpaper(path: String): ImageBitmap? = runCatching {
@@ -289,25 +290,21 @@ private fun decodeWallpaper(path: String): ImageBitmap? = runCatching {
         cachedWallpaperBitmap?.let { return it }
     }
 
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.absolutePath, bounds)
-    val width = bounds.outWidth
-    val height = bounds.outHeight
-    if (width <= 0 || height <= 0) return null
+    val metrics = android.content.res.Resources.getSystem().displayMetrics
+    val target = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1)
 
-    var sample = 1
-    val limit = 1920
-    while ((width / sample) > limit || (height / sample) > limit) {
-        sample *= 2
-    }
-
-    BitmapFactory.decodeFile(
-        file.absolutePath,
-        BitmapFactory.Options().apply {
-            inSampleSize = sample
-            inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
-        },
-    )?.asImageBitmap()?.also { decoded ->
+    val source = android.graphics.ImageDecoder.createSource(file)
+    android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+        val srcW = info.size.width
+        val srcH = info.size.height
+        if (srcW <= 0 || srcH <= 0) return@decodeBitmap
+        val maxSide = maxOf(srcW, srcH)
+        val scale = if (maxSide > target) target.toFloat() / maxSide else 1f
+        val dstW = (srcW * scale).toInt().coerceAtLeast(1)
+        val dstH = (srcH * scale).toInt().coerceAtLeast(1)
+        decoder.setTargetSize(dstW, dstH)
+        decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+    }.asImageBitmap().also { decoded ->
         cachedWallpaperKey = key
         cachedWallpaperBitmap = decoded
     }

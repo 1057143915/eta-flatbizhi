@@ -1,8 +1,6 @@
 package io.github.mangi.eta.ui.components.chat.shell
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import java.io.File
 import java.io.FileOutputStream
@@ -12,8 +10,8 @@ import kotlinx.coroutines.withContext
 /**
  * 聊天自定义壁纸本地存储。
  *
- * 从相册 Uri 按长边不超过 1920px 采样解码并落盘至应用私有目录，
- * 避免原图过大引起 OOM 或后续系统收回临时图库 Uri 读取权限导致黑屏。
+ * 从相册 Uri **按字节原样复制**到应用私有目录（不解码、不缩放、不重编码），
+ * 既避免系统收回临时图库 Uri 读取权限导致黑屏，也保留原图清晰度与 PNG alpha。
  *
  * 随机壁纸是一个「多图池」：所有导入的图片都保留在同一目录，
  * 由外观设置里的 imagePool 记录生效顺序；
@@ -21,8 +19,8 @@ import kotlinx.coroutines.withContext
  */
 internal object ChatBackgroundStorage {
     private const val DIR_NAME = "chat_backgrounds"
-    private const val MAX_EDGE_PX = 1920
-    private const val JPEG_QUALITY = 88
+    /** 只防超大文件，不做任何像素级处理。 */
+    private const val MAX_IMPORT_BYTES = 40L * 1024L * 1024L
 
     /** 随机壁纸池上限：超过后按最后修改时间淘汰最旧的图片，避免无限占用存储。 */
     const val MAX_POOL_SIZE = 40
@@ -60,47 +58,40 @@ internal object ChatBackgroundStorage {
         val appContext = context.applicationContext
         val dir = File(appContext.filesDir, DIR_NAME).apply { mkdirs() }
 
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        runCatching {
-            openSource(appContext, sourceUri)?.use { input ->
-                BitmapFactory.decodeStream(input, null, bounds)
-            }
-        }
-        val rawW = bounds.outWidth
-        val rawH = bounds.outHeight
-        if (rawW <= 0 || rawH <= 0) return@withContext null
-
-        var sample = 1
-        while ((rawW / sample) > MAX_EDGE_PX || (rawH / sample) > MAX_EDGE_PX) {
-            sample *= 2
-        }
-        val decoded = runCatching {
-            openSource(appContext, sourceUri)?.use { input ->
-                BitmapFactory.decodeStream(
-                    input,
-                    null,
-                    BitmapFactory.Options().apply { inSampleSize = sample },
-                )
-            }
-        }.getOrNull() ?: return@withContext null
+        // 按字节原样复制：不解码、不缩放、不重编码，PNG/WebP 的 alpha 完整保留，
+        // 解码与缩放到显示层（ChatBackgroundLayer.decodeWallpaper）按屏幕尺寸处理。
+        val mime = runCatching { appContext.contentResolver.getType(sourceUri) }.getOrNull()
+        val ext = mime
+            ?.let { android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+            ?.takeIf { it.isNotBlank() }
+            ?: sourceUri.lastPathSegment?.substringAfterLast('.', "img")?.takeIf { it.isNotBlank() }
+            ?: "img"
 
         val stamp = System.currentTimeMillis()
-        val targetFile = File(dir, "wallpaper_${stamp}_${(stamp % 9973)}.jpg")
+        val targetFile = File(dir, "wallpaper_${stamp}_${(stamp % 9973)}.$ext")
         val tempFile = File(dir, ".${targetFile.name}.tmp")
+
         val saved = runCatching {
-            val scaled = downscaleIfNeeded(decoded, MAX_EDGE_PX)
-            FileOutputStream(tempFile).use { out ->
-                scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
-            }
-            if (scaled !== decoded) scaled.recycle()
-            decoded.recycle()
+            openSource(appContext, sourceUri)?.use { input ->
+                FileOutputStream(tempFile).use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > MAX_IMPORT_BYTES) error("wallpaper too large")
+                        out.write(buf, 0, n)
+                    }
+                }
+            } ?: return@runCatching false
+            if (tempFile.length() <= 0L) return@runCatching false
             if (targetFile.exists()) targetFile.delete()
             tempFile.renameTo(targetFile)
         }.getOrDefault(false)
 
         if (!saved) {
             runCatching { tempFile.delete() }
-            runCatching { decoded.recycle() }
             return@withContext null
         }
 
@@ -172,16 +163,5 @@ internal object ChatBackgroundStorage {
         files.take(removeCount).forEach { oldest ->
             if (oldest.absolutePath != keepPath) runCatching { oldest.delete() }
         }
-    }
-
-    private fun downscaleIfNeeded(bitmap: Bitmap, maxEdge: Int): Bitmap {
-        val w = bitmap.width
-        val h = bitmap.height
-        val longest = maxOf(w, h)
-        if (longest <= maxEdge || longest <= 0) return bitmap
-        val ratio = maxEdge.toFloat() / longest.toFloat()
-        val dstW = (w * ratio).toInt().coerceAtLeast(1)
-        val dstH = (h * ratio).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(bitmap, dstW, dstH, true)
     }
 }

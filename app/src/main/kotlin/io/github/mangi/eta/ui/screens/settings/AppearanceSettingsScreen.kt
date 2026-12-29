@@ -125,8 +125,8 @@ internal fun AppearanceSettingsScreen(
                                 // 单张导入会清理目录内其它文件，池里只保留这一张，避免悬空路径
                                 imagePool = listOf(importedPath),
                                 randomEnabled = false,
-                                blurDp = if (switchingIntoImage) 6f else current.chatBackground.blurDp,
-                                dimAlpha = if (switchingIntoImage) 0.22f else current.chatBackground.dimAlpha,
+                                blurDp = if (switchingIntoImage) 0f else current.chatBackground.blurDp,
+                                dimAlpha = if (switchingIntoImage) 0f else current.chatBackground.dimAlpha,
                                 surfaceStyle = if (switchingIntoImage) {
                                     io.github.mangi.eta.data.model.ChatMessageSurfaceStyle.TRANSLUCENT_CARD
                                 } else {

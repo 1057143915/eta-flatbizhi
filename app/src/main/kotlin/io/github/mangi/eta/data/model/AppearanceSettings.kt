@@ -43,7 +43,7 @@ data class ChatBackgroundSettings(
     val presetId: String = "mist_blue",
     val customImagePath: String? = null,
     val blurDp: Float = 0f,
-    val dimAlpha: Float = 0.16f,
+    val dimAlpha: Float = 0f,
     val surfaceStyle: ChatMessageSurfaceStyle = ChatMessageSurfaceStyle.SOLID_CARD,
     val cardAlpha: Float = 0.92f,
     /** 手动导入到应用私有目录的壁纸（单张补充，和壁纸文件夹一起参与随机）。 */
